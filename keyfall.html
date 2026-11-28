@@ -1,0 +1,358 @@
+<title>Keyfall</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one-screen night stage. A single tall four-lane keyboard column, HUD above, keycaps below. */
+:root {
+  --stage: #0f111b;
+  --lane: #161927;
+  --lane-alt: #191c2b;
+  --line: #262a3e;
+  --tile: #ffb547;
+  --tile-deep: #e2731c;
+  --ivory: #f4ead6;
+  --muted: #8b8fa7;
+  --danger: #ff5a6a;
+  --display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html { height: 100%; box-sizing: border-box; background: var(--stage); }
+*, *::before, *::after { box-sizing: inherit; }
+body {
+  height: 100%;
+  background: var(--stage);
+  color: var(--ivory);
+  font-family: var(--display);
+  overflow: hidden;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px;
+  display: flex;
+  justify-content: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.app { width: 100%; max-width: 440px; height: 100%; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.brand { font-weight: 800; font-size: 1.45rem; letter-spacing: -0.02em; line-height: 1; }
+.brand span { color: var(--tile); }
+.meta { display: flex; gap: 16px; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.meta b { display: block; color: var(--ivory); font-weight: 500; font-size: 0.95rem; letter-spacing: 0; font-variant-numeric: tabular-nums; text-transform: none; }
+
+.board { position: relative; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; background: var(--lane); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -30px rgba(255, 181, 71, 0.25); touch-action: none; cursor: pointer; }
+canvas { display: block; width: 100%; height: 100%; }
+.score { position: absolute; top: 14px; left: 0; right: 0; text-align: center; pointer-events: none; font-weight: 800; font-size: clamp(2.6rem, 9vh, 4.2rem); line-height: 1; font-variant-numeric: tabular-nums; color: var(--ivory); text-shadow: 0 2px 20px rgba(0,0,0,0.6); }
+.hint { position: absolute; top: 28%; left: 18px; right: 18px; text-align: center; pointer-events: none; color: var(--muted); font-size: 0.95rem; line-height: 1.45; text-wrap: balance; }
+.hint strong { color: var(--ivory); font-weight: 600; }
+
+.over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 11, 18, 0.72); backdrop-filter: blur(4px); }
+.card { width: 100%; max-width: 300px; text-align: center; display: flex; flex-direction: column; gap: 14px; }
+.card .label { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.card .big { font-size: 4.5rem; font-weight: 800; line-height: 0.9; font-variant-numeric: tabular-nums; }
+.card .reason { color: var(--muted); font-size: 0.95rem; }
+.card .newbest { color: var(--tile); font-weight: 600; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.stats div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 6px; }
+.stats b { display: block; color: var(--ivory); font-size: 1.1rem; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+button.play { font: 600 1.05rem var(--display); color: var(--stage); background: linear-gradient(180deg, var(--tile), var(--tile-deep)); border: 0; border-radius: 12px; padding: 14px 18px; cursor: pointer; }
+button.play:focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; }
+button.play:active { transform: translateY(1px); }
+
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.keys kbd { font-family: var(--mono); font-size: 0.78rem; text-align: center; color: var(--muted); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 8px; padding: 6px 0; transition: color .1s, border-color .1s; }
+.keys kbd.on { color: var(--tile); border-color: var(--tile-deep); }
+@media (pointer: coarse) { .keys { display: none; } }
+</style>
+
+<div class="app">
+  <header>
+    <div class="brand">Key<span>fall</span></div>
+    <div class="meta">
+      <div>Tempo<b id="tempo">♩ = 132</b></div>
+      <div>Best<b id="best">0</b></div>
+    </div>
+  </header>
+
+  <div class="board" id="board">
+    <canvas id="cv"></canvas>
+    <div class="score" id="score">0</div>
+    <div class="hint" id="hint">Tap the amber keys <strong>from the bottom up</strong>. Every key plays the next note. Miss one, or touch an empty lane, and the song stops.</div>
+    <div class="over" id="over" hidden>
+      <div class="card">
+        <div class="label">Notes played</div>
+        <div class="big" id="finalScore">0</div>
+        <div class="reason" id="reason">You touched an empty lane.</div>
+        <div class="newbest" id="newBest" hidden>New best</div>
+        <div class="stats">
+          <div>Best<b id="finalBest">0</b></div>
+          <div>Top tempo<b id="finalTempo">132</b></div>
+        </div>
+        <button class="play" id="again" type="button">Play again</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="keys" aria-hidden="true">
+    <kbd data-k="0">D</kbd><kbd data-k="1">F</kbd><kbd data-k="2">J</kbd><kbd data-k="3">K</kbd>
+  </div>
+</div>
+
+<script>
+(() => {
+  const LANES = 4, VISIBLE = 4;
+  const START_SPEED = 2.2, SPEED_STEP = 0.035, MAX_SPEED = 7.5; // rows per second
+  const KEYMAP = { d: 0, f: 1, j: 2, k: 3, "1": 0, "2": 1, "3": 2, "4": 3 };
+
+  // Ode to Joy (Beethoven, public domain), one MIDI note per key
+  const MELODY = [
+    64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,
+    64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,
+    62,62,64,60,62,64,65,64,60,62,64,65,64,62,60,62,55,
+    64,64,65,67,67,65,64,62,60,60,62,64,62,60,60
+  ];
+  const BASS = [48, 43, 45, 41]; // C, G, A, F under each phrase quarter
+
+  const $ = id => document.getElementById(id);
+  const board = $("board"), cv = $("cv"), ctx = cv.getContext("2d");
+  const css = getComputedStyle(document.documentElement);
+  const C = name => css.getPropertyValue(name).trim();
+  const COL = { lane: C("--lane"), laneAlt: C("--lane-alt"), line: C("--line"), tile: C("--tile"), deep: C("--tile-deep"), ivory: C("--ivory"), danger: C("--danger") };
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let W = 0, H = 0, dpr = 1;
+  let rows, next, scroll, speed, topSpeed, state, score, noteIdx, fail, effects, failAt, scrollTarget;
+  let best = 0;
+  try { best = parseInt(localStorage.getItem("keyfall-best") || "0", 10) || 0; } catch (e) {}
+
+  // ---------- audio ----------
+  let ac = null;
+  function audio() {
+    if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+  function note(midi, vol = 0.28, len = 1.6) {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, f = 440 * Math.pow(2, (midi - 69) / 12);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0006, t + len);
+    const lp = a.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(Math.min(f * 9, 12000), t);
+    lp.frequency.exponentialRampToValueAtTime(f * 2, t + 0.7);
+    [[1, "triangle", 1], [2, "sine", 0.32], [3, "sine", 0.1], [4.01, "sine", 0.05]].forEach(([m, type, amp]) => {
+      const o = a.createOscillator(), og = a.createGain();
+      o.type = type; o.frequency.value = f * m; og.gain.value = amp;
+      o.connect(og).connect(lp); o.start(t); o.stop(t + len + 0.05);
+    });
+    lp.connect(g).connect(a.destination);
+  }
+  function thud() {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, g = a.createGain();
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.6);
+    [98, 104, 146].forEach(f => {
+      const o = a.createOscillator(); o.type = "sawtooth"; o.frequency.value = f;
+      o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.5);
+      o.connect(g); o.start(t); o.stop(t + 0.62);
+    });
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+    g.connect(lp).connect(a.destination);
+  }
+
+  // ---------- state ----------
+  function pickLane(prev) {
+    let l;
+    do { l = Math.floor(Math.random() * LANES); } while (l === prev && Math.random() < 0.75);
+    return l;
+  }
+  function ensureRows() {
+    while (rows.length < Math.ceil(scroll) + VISIBLE + 2) {
+      rows.push({ lane: pickLane(rows.length ? rows[rows.length - 1].lane : -1), hitAt: 0 });
+    }
+  }
+  function reset() {
+    rows = []; next = 0; scroll = 0; scrollTarget = null;
+    speed = START_SPEED; topSpeed = speed;
+    state = "ready"; score = 0; noteIdx = 0; fail = null; effects = []; failAt = 0;
+    ensureRows();
+    $("score").textContent = "0";
+    $("hint").hidden = false;
+    $("over").hidden = true;
+    updateMeta();
+  }
+  function updateMeta() {
+    $("tempo").textContent = "♩ = " + Math.round(speed * 60);
+    $("best").textContent = best;
+  }
+
+  function tap(lane, px, py) {
+    if (state === "over") return;
+    const r = rows[next];
+    const now = performance.now();
+    if (lane === r.lane) {
+      r.hitAt = now;
+      const m = MELODY[noteIdx % MELODY.length];
+      note(m);
+      if (noteIdx % 4 === 0) note(BASS[Math.floor(noteIdx / 4) % BASS.length], 0.14, 2.2);
+      noteIdx++; next++; score++;
+      if (state === "ready") { state = "play"; $("hint").hidden = true; }
+      speed = Math.min(MAX_SPEED, speed + SPEED_STEP);
+      topSpeed = Math.max(topSpeed, speed);
+      $("score").textContent = score;
+      updateMeta();
+      if (!reduceMotion && px != null) effects.push({ x: px, y: py, t: now });
+      ensureRows();
+    } else if (state === "play") {
+      gameOver({ lane, row: next, kind: "wrong" });
+    }
+  }
+
+  function gameOver(f) {
+    state = "over"; fail = f; failAt = performance.now();
+    thud();
+    if (f.kind === "miss") scrollTarget = Math.max(0, f.row - 1);
+    const isBest = score > best;
+    if (isBest) { best = score; try { localStorage.setItem("keyfall-best", String(best)); } catch (e) {} }
+    updateMeta();
+    $("finalScore").textContent = score;
+    $("finalBest").textContent = best;
+    $("finalTempo").textContent = Math.round(topSpeed * 60);
+    $("reason").textContent = f.kind === "miss" ? "A key slipped past the bottom." : "You touched an empty lane.";
+    $("newBest").hidden = !(isBest && score > 0);
+    setTimeout(() => { if (state === "over") { $("over").hidden = false; $("again").focus({ preventScroll: true }); } }, 900);
+  }
+
+  // ---------- render ----------
+  function resize() {
+    const r = board.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = r.width; H = r.height;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function rr(x, y, w, h, rad) {
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function draw(now) {
+    const laneW = W / LANES, rowH = H / VISIBLE;
+    for (let l = 0; l < LANES; l++) {
+      ctx.fillStyle = l % 2 ? COL.laneAlt : COL.lane;
+      ctx.fillRect(l * laneW, 0, laneW, H);
+    }
+    ctx.fillStyle = COL.line;
+    for (let l = 1; l < LANES; l++) ctx.fillRect(Math.round(l * laneW) - 0.5, 0, 1, H);
+
+    const first = Math.max(0, Math.floor(scroll) - 1);
+    for (let i = first; i <= Math.floor(scroll) + VISIBLE + 1 && i < rows.length; i++) {
+      const r = rows[i];
+      const y = H - (i + 1 - scroll) * rowH;
+      if (y > H || y + rowH < 0) continue;
+      const x = r.lane * laneW, pad = 3;
+      if (r.hitAt) {
+        const k = Math.min(1, (now - r.hitAt) / 260);
+        ctx.globalAlpha = 0.9 - 0.8 * k;
+        ctx.fillStyle = COL.ivory;
+        rr(x + pad, y + pad, laneW - pad * 2, rowH - pad * 2, 10); ctx.fill();
+        ctx.globalAlpha = 1;
+      } else {
+        const missed = fail && fail.kind === "miss" && fail.row === i;
+        const blink = missed && Math.floor((now - failAt) / 140) % 2 === 0;
+        const g = ctx.createLinearGradient(0, y, 0, y + rowH);
+        g.addColorStop(0, blink ? COL.danger : COL.tile);
+        g.addColorStop(1, blink ? COL.danger : COL.deep);
+        ctx.fillStyle = g;
+        rr(x + pad, y + pad, laneW - pad * 2, rowH - pad * 2, 10); ctx.fill();
+        // felt-hammer highlight
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        rr(x + pad + 6, y + pad + 6, laneW - pad * 2 - 12, 4, 2); ctx.fill();
+        if (i === 0 && state === "ready") {
+          ctx.fillStyle = "#1a1206";
+          ctx.font = "800 " + Math.max(14, laneW * 0.2) + "px " + css.getPropertyValue("--display");
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("Start", x + laneW / 2, y + rowH / 2);
+        }
+      }
+    }
+
+    if (fail && fail.kind === "wrong") {
+      const y = H - (fail.row + 1 - scroll) * rowH;
+      const on = Math.floor((now - failAt) / 140) % 2 === 0;
+      ctx.fillStyle = on ? COL.danger : "rgba(255,90,106,0.35)";
+      rr(fail.lane * laneW + 3, y + 3, laneW - 6, rowH - 6, 10); ctx.fill();
+    }
+
+    effects = effects.filter(e => now - e.t < 420);
+    for (const e of effects) {
+      const k = (now - e.t) / 420;
+      ctx.strokeStyle = "rgba(255,181,71," + (0.6 * (1 - k)) + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(e.x, e.y, 10 + k * laneW * 0.6, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (state === "play") {
+      scroll += speed * dt;
+      ensureRows();
+      if (scroll > next + 1) gameOver({ lane: rows[next].lane, row: next, kind: "miss" });
+    } else if (state === "over" && scrollTarget != null) {
+      scroll += (scrollTarget - scroll) * Math.min(1, dt * 10);
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- input ----------
+  board.addEventListener("pointerdown", e => {
+    if (e.target.closest(".over")) return;
+    e.preventDefault();
+    const r = board.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    tap(Math.max(0, Math.min(LANES - 1, Math.floor(x / r.width * LANES))), x, y);
+  });
+  const kbds = document.querySelectorAll(".keys kbd");
+  window.addEventListener("keydown", e => {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (state === "over") {
+      if ((k === " " || k === "enter") && !$("over").hidden) { e.preventDefault(); reset(); }
+      return;
+    }
+    if (k in KEYMAP) {
+      const lane = KEYMAP[k];
+      kbds[lane].classList.add("on");
+      const rowH = H / VISIBLE, laneW = W / LANES;
+      const y = H - (next + 0.5 - scroll) * rowH;
+      tap(lane, (lane + 0.5) * laneW, y);
+    }
+  });
+  window.addEventListener("keyup", e => {
+    const k = e.key.toLowerCase();
+    if (k in KEYMAP) kbds[KEYMAP[k]].classList.remove("on");
+  });
+  $("again").addEventListener("click", reset);
+
+  new ResizeObserver(resize).observe(board);
+  resize();
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
