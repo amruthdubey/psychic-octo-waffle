@@ -12,3 +12,23 @@ Open `index.html` in any modern browser — no build step, no dependencies.
 Your best score is saved in the browser.
 
 `keyfall.html` is the same game without the document wrapper (the source used for the hosted version).
+
+---
+
+# Lantern Duel
+
+A silhouette martial-arts fighting game on a lantern-lit rooftop at dusk. You play Kestrel (amber sash) against three AI rivals — Moth, Iron Crane and Grey Heron. Best of three rounds, 60 seconds each.
+
+Open `lantern-duel/index.html` in a browser.
+
+| Key | Action |
+| --- | --- |
+| `A` / `D` or arrows | Move |
+| `W` / `S` | Jump / crouch |
+| `J` | Punch (crouch + `J`: uppercut) |
+| `K` | Kick (crouch + `K`: sweep; in the air: flying kick) |
+| `J` then `K` | Crescent kick combo |
+| `L` | Block (crouch-block stops sweeps; flying kicks beat a crouch block) |
+| `Space` | Dash |
+
+On phones, on-screen buttons appear automatically.

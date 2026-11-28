@@ -1,0 +1,847 @@
+<title>Lantern Duel</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Teko:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: one-screen arena. A 16:9 canvas letterboxed into the viewport; menus and touch pads float over it. */
+:root {
+  --night: #120a17;
+  --plum: #2a1430;
+  --ink: #07050a;
+  --ember: #ff9a5c;
+  --lantern: #ff5a3c;
+  --jade: #5fd6b4;
+  --paper: #f6e7d6;
+  --dim: #b49aa8;
+  --display: "Teko", "Arial Narrow", Impact, sans-serif;
+  --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+html { height: 100%; box-sizing: border-box; background: var(--night); }
+*, *::before, *::after { box-sizing: inherit; }
+[hidden] { display: none !important; }
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--night);
+  color: var(--paper);
+  font-family: var(--body);
+  overflow: hidden;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.stage { position: relative; width: 100%; height: 100%; touch-action: none; }
+canvas { display: block; width: 100%; height: 100%; }
+
+.menu { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(ellipse at center, rgba(18,10,23,0.55), rgba(18,10,23,0.88)); overflow-y: auto; }
+.card { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 16px; text-align: center; margin: auto; }
+.eyebrow { font-size: 0.75rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ember); font-weight: 600; }
+h1 { font-family: var(--display); font-weight: 700; font-size: clamp(3.4rem, 12vw, 5.6rem); line-height: 0.8; margin: 0; letter-spacing: 0.02em; text-wrap: balance; }
+h1 span { color: var(--lantern); }
+.lede { color: var(--dim); line-height: 1.5; margin: 0; text-wrap: balance; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg button { font: 600 0.95rem var(--body); color: var(--paper); background: transparent; border: 1px solid rgba(246,231,214,0.22); border-radius: 10px; padding: 10px 4px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; align-items: center; }
+.seg button small { font-weight: 400; font-size: 0.72rem; color: var(--dim); }
+.seg button[aria-pressed="true"] { border-color: var(--ember); background: rgba(255,154,92,0.14); }
+.go { font: 600 1.6rem var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); background: linear-gradient(180deg, var(--ember), var(--lantern)); border: 0; border-radius: 12px; padding: 10px 18px 6px; cursor: pointer; }
+.go:active { transform: translateY(1px); }
+button:focus-visible { outline: 2px solid var(--paper); outline-offset: 3px; }
+.ghost { font: 500 0.9rem var(--body); color: var(--dim); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.controls { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; text-align: left; font-size: 0.85rem; color: var(--dim); margin: 0 auto; }
+.controls kbd { font: 500 0.78rem var(--body); color: var(--paper); border: 1px solid rgba(246,231,214,0.25); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+.controls dt { text-align: right; }
+.controls dd { margin: 0; }
+.tip { font-size: 0.8rem; color: var(--dim); margin: 0; }
+.result { font-family: var(--display); font-size: clamp(3.6rem, 14vw, 6rem); line-height: 0.8; margin: 0; font-weight: 700; }
+.result.win { color: var(--ember); }
+.result.lose { color: var(--dim); }
+.score { font-family: var(--display); font-size: 1.8rem; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+
+.pad { position: absolute; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 4px calc(6px + env(safe-area-inset-bottom, 0px)); pointer-events: none; }
+.touch .pad { display: flex; }
+.cluster { display: grid; gap: 8px; pointer-events: auto; }
+.dpad { grid-template-columns: repeat(3, 54px); grid-template-rows: repeat(2, 54px); }
+.dpad [data-key="up"] { grid-column: 2; grid-row: 1; }
+.dpad [data-key="left"] { grid-column: 1; grid-row: 2; }
+.dpad [data-key="down"] { grid-column: 2; grid-row: 2; }
+.dpad [data-key="right"] { grid-column: 3; grid-row: 2; }
+.acts { grid-template-columns: repeat(2, 64px); grid-template-rows: repeat(2, 54px); }
+.pad button { font: 600 1.15rem var(--display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--paper); background: rgba(18,10,23,0.55); border: 1px solid rgba(246,231,214,0.28); border-radius: 14px; touch-action: none; }
+.pad button.on { background: rgba(255,154,92,0.35); border-color: var(--ember); }
+.pad .p { border-color: rgba(255,154,92,0.6); }
+.pad .k { border-color: rgba(255,90,60,0.6); }
+@media (prefers-reduced-motion: reduce) { .go:active { transform: none; } }
+</style>
+
+<div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+
+  <div class="menu" id="title">
+    <div class="card">
+      <div class="eyebrow">A rooftop duel at dusk</div>
+      <h1>Lantern<br><span>Duel</span></h1>
+      <p class="lede">You are Kestrel, the amber sash. Three rivals wait under the lanterns. Win two rounds to take the roof.</p>
+      <div class="seg" id="diff" role="group" aria-label="Opponent">
+        <button type="button" data-d="0" id="d0">Moth<small>Easy</small></button>
+        <button type="button" data-d="1" id="d1">Iron Crane<small>Medium</small></button>
+        <button type="button" data-d="2" id="d2">Grey Heron<small>Hard</small></button>
+      </div>
+      <button class="go" type="button" id="start">Fight</button>
+      <dl class="controls" id="keysHelp">
+        <dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Move (or arrow keys)</dd>
+        <dt><kbd>W</kbd> / <kbd>S</kbd></dt><dd>Jump / crouch</dd>
+        <dt><kbd>J</kbd></dt><dd>Punch · crouch + J for an uppercut</dd>
+        <dt><kbd>K</kbd></dt><dd>Kick · crouch + K sweeps · in the air, a flying kick</dd>
+        <dt><kbd>J</kbd> then <kbd>K</kbd></dt><dd>Crescent kick combo, knocks down</dd>
+        <dt><kbd>L</kbd></dt><dd>Block (crouch to block sweeps)</dd>
+        <dt><kbd>Space</kbd></dt><dd>Dash</dd>
+      </dl>
+      <p class="tip" id="touchTip" hidden>Turn your phone sideways for a bigger arena.</p>
+    </div>
+  </div>
+
+  <div class="menu" id="end" hidden>
+    <div class="card">
+      <div class="eyebrow" id="endEyebrow">Match over</div>
+      <p class="result" id="endTitle">Victory</p>
+      <div class="score" id="endScore">2 – 1</div>
+      <p class="lede" id="endLine">The roof is yours.</p>
+      <button class="go" type="button" id="rematch">Rematch</button>
+      <button class="ghost" type="button" id="toTitle">Choose another rival</button>
+    </div>
+  </div>
+
+  <div class="pad" aria-hidden="true">
+    <div class="cluster dpad">
+      <button data-key="up">▲</button><button data-key="left">◀</button><button data-key="down">▼</button><button data-key="right">▶</button>
+    </div>
+    <div class="cluster acts">
+      <button data-key="punch" class="p">Punch</button><button data-key="kick" class="k">Kick</button>
+      <button data-key="block">Block</button><button data-key="dash">Dash</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const W = 960, H = 540, GROUND = 452, GRAV = 2100;
+  const $ = id => document.getElementById(id);
+  const stage = $("stage"), cv = $("cv"), ctx = cv.getContext("2d");
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const C = { ink: "#07050a", inkBack: "#1c1222", rim: "rgba(255,160,120,0.55)", ember: "#ff9a5c", lantern: "#ff5a3c", jade: "#5fd6b4", paper: "#f6e7d6", dim: "#b49aa8" };
+  const FONT = '"Teko", "Arial Narrow", Impact, sans-serif';
+
+  // ---------------- skeleton & poses ----------------
+  const LEN = { thigh: 36, shin: 36, torso: 52, neck: 7, head: 12, upper: 27, fore: 27 };
+  const BASE = { lean: .08, ft: .35, fk: .45, bt: -.3, bk: .35, fa: .9, fe: 1.7, ba: .45, be: 2.1, head: 0, rot: 0 };
+  const P = o => Object.assign({}, BASE, o);
+  const POSES = {
+    idle: P({}),
+    crouch: P({ lean: .35, ft: 1.05, fk: 2.1, bt: .15, bk: 2.0 }),
+    jump: P({ ft: 1.0, fk: 1.6, bt: -.1, bk: 1.5, lean: .15 }),
+    block: P({ lean: -.05, fa: 1.15, fe: 2.5, ba: 1.0, be: 2.6, head: .15 }),
+    cblock: P({ lean: .3, ft: 1.05, fk: 2.1, bt: .15, bk: 2.0, fa: 1.2, fe: 2.4, ba: 1.05, be: 2.5, head: .15 }),
+    punch: P({ lean: .3, fa: 1.6, fe: .05, ba: .3, be: 2.2, ft: .55, fk: .3, bt: -.45, bk: .1 }),
+    uppercut: P({ lean: -.1, fa: 2.4, fe: .3, ba: .4, be: 2.2, ft: .5, fk: .5, bt: -.35, bk: .2 }),
+    kick: P({ lean: -.35, ft: 1.55, fk: .05, bt: -.15, bk: .1, fa: .6, fe: 1.9, ba: -.4, be: 1.6 }),
+    high: P({ lean: -.6, ft: 2.15, fk: .05, bt: -.1, bk: .05, fa: .3, fe: 1.6, ba: -.7, be: 1.4 }),
+    sweep: P({ lean: .55, ft: 1.45, fk: -.05, bt: .95, bk: 2.3, fa: .4, fe: 1.2, ba: -.2, be: 1.0 }),
+    air: P({ lean: -.25, ft: 1.25, fk: 0, bt: -.4, bk: 1.9, fa: .5, fe: 1.8, ba: -.6, be: 1.2 }),
+    hit: P({ lean: -.5, head: -.4, fa: .2, fe: .6, ba: -.7, be: .4, ft: .2, fk: .3, bt: -.4, bk: .2 }),
+    down: P({ rot: -1.5, lean: 0, ft: .3, fk: .6, bt: .1, bk: .3, fa: 2.6, fe: .2, ba: 2.9, be: .1, head: .2 }),
+    dash: P({ lean: .55, ft: 1.0, fk: .9, bt: -.8, bk: .6, fa: .6, fe: 1.9, ba: .1, be: 2 }),
+    win: P({ fa: 2.9, fe: .3, ba: 2.4, be: .6, lean: -.05, head: -.2, ft: .15, bt: -.15, fk: .1, bk: .1 }),
+  };
+  const KEYS = Object.keys(BASE);
+
+  const ATK = {
+    punch:    { start: .07, active: .09, rec: .14, dmg: 6,  level: "mid", kb: 140, hs: .26, pt: "hF" },
+    uppercut: { start: .10, active: .10, rec: .26, dmg: 9,  level: "mid", kb: 200, knock: true, pt: "hF" },
+    kick:     { start: .13, active: .10, rec: .24, dmg: 10, level: "mid", kb: 240, hs: .32, pt: "fF" },
+    high:     { start: .12, active: .12, rec: .30, dmg: 14, level: "high", kb: 380, knock: true, pt: "fF", heavy: true },
+    sweep:    { start: .13, active: .12, rec: .30, dmg: 8,  level: "low", kb: 120, knock: true, pt: "fF" },
+    air:      { start: .05, active: 9,   rec: 0,   dmg: 11, level: "overhead", kb: 260, hs: .34, pt: "fF" },
+  };
+
+  // ---------------- audio ----------------
+  let ac = null, noiseBuf = null;
+  function audio() {
+    if (!ac) {
+      try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+      noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ac.state === "suspended") ac.resume();
+    return ac;
+  }
+  function noise(dur, f0, f1, vol, type = "bandpass") {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, s = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = noiseBuf; fl.type = type; fl.Q.value = 1.2;
+    fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    s.connect(fl).connect(g).connect(a.destination); s.start(t); s.stop(t + dur + 0.02);
+  }
+  function tone(f0, f1, dur, vol, type = "sine") {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  const sfx = {
+    whoosh: () => noise(0.16, 600, 2600, 0.12),
+    hit: heavy => { tone(heavy ? 150 : 190, 45, heavy ? 0.28 : 0.16, heavy ? 0.5 : 0.35); noise(0.08, 2200, 600, 0.25); },
+    block: () => { tone(1100, 700, 0.09, 0.08, "square"); noise(0.05, 4000, 2000, 0.12); },
+    ko: () => { tone(90, 30, 1.1, 0.6); noise(0.6, 800, 120, 0.25, "lowpass"); },
+    gong: () => { tone(220, 210, 1.6, 0.18, "triangle"); tone(331, 320, 1.4, 0.08); },
+  };
+
+  // ---------------- fighters ----------------
+  let clock = 0;
+  class Fighter {
+    constructor(name, accent) { this.name = name; this.accent = accent; }
+    reset(x, face) {
+      Object.assign(this, { x, y: GROUND, vx: 0, vy: 0, face, hp: 100, hpShow: 100, state: "idle", st: 0, atk: null,
+        hasHit: false, buffer: null, lastPunch: -9, dashCd: 0, dashDir: 0, hitstun: 0, blockLow: false, walkPh: 0 });
+      this.pose = Object.assign({}, POSES.idle);
+    }
+    get grounded() { return this.y >= GROUND - 0.01 && this.vy >= 0; }
+    get free() { return ["idle", "walk", "crouch", "block", "cblock"].includes(this.state); }
+    go(s) { if (this.state !== s) { this.state = s; this.st = 0; } }
+    startAttack(name) {
+      this.atk = Object.assign({ name }, ATK[name]);
+      this.state = "attack"; this.st = 0; this.hasHit = false;
+      if (name === "punch") this.lastPunch = clock;
+      if (this.grounded) this.vx = name === "high" || name === "kick" ? this.face * 60 : this.face * 30;
+      sfx.whoosh();
+    }
+    control(c) {
+      if (c.punch) this.buffer = { k: "p", t: 0 };
+      if (c.kick) this.buffer = { k: "k", t: 0 };
+      if (["ko", "win"].includes(this.state)) return;
+      if (!this.grounded) {
+        if (this.state === "jump" && this.buffer && this.buffer.k === "k") { this.buffer = null; this.startAttack("air"); }
+        return;
+      }
+      if (!this.free) return;
+      if (this.buffer) {
+        const k = this.buffer.k; this.buffer = null;
+        if (k === "p") { this.startAttack(c.down ? "uppercut" : "punch"); return; }
+        const combo = clock - this.lastPunch < 0.6 && !c.down;
+        this.startAttack(c.down ? "sweep" : combo ? "high" : "kick"); return;
+      }
+      if (c.dash && this.dashCd <= 0) {
+        this.dashDir = c.move || this.face; this.state = "dash"; this.st = 0; this.dashCd = 0.6; sfx.whoosh(); return;
+      }
+      if (c.up) { this.state = "jump"; this.st = 0; this.vy = -770; this.vx = c.move * 250; return; }
+      if (c.block) { this.go(c.down ? "cblock" : "block"); this.vx = 0; return; }
+      if (c.down) { this.go("crouch"); this.vx = 0; return; }
+      if (c.move) { this.go("walk"); this.vx = c.move * (c.move === this.face ? 240 : 190); return; }
+      this.go("idle"); this.vx = 0;
+    }
+    update(dt, opp) {
+      this.st += dt;
+      this.dashCd -= dt;
+      if (this.buffer && (this.buffer.t += dt) > 0.28) this.buffer = null;
+      const wasAir = this.y < GROUND - 0.01;
+      if (wasAir || this.vy < 0) {
+        this.vy += GRAV * dt; this.y += this.vy * dt;
+        if (this.y >= GROUND) { this.y = GROUND; this.vy = 0; this.land(); }
+      }
+      const s = this.state;
+      if (s === "dash") { this.vx = this.dashDir * 640 * (1 - this.st / 0.2); if (this.st > 0.2) this.go("idle"); }
+      else if (["attack", "hit", "blockstun", "down", "rise", "ko"].includes(s) && this.grounded) this.vx *= Math.exp(-dt * 9);
+      this.x += this.vx * dt;
+      this.x = Math.max(40, Math.min(W - 40, this.x));
+
+      if (s === "attack" && this.atk.name !== "air" && this.st > this.atk.start + this.atk.active + this.atk.rec) this.go("idle");
+      if (s === "hit" && this.st > this.hitstun) this.go("idle");
+      if (s === "blockstun" && this.st > 0.18) this.go(this.blockLow ? "cblock" : "block");
+      if (s === "down" && this.st > 0.95 && this.grounded) this.go("rise");
+      if (s === "rise" && this.st > 0.32) this.go("idle");
+      if (s === "recover" && this.st > 0.12) this.go("idle");
+      if (s === "jump" && this.grounded && this.st > 0.05) this.go("idle");
+
+      if (["idle", "walk", "crouch", "block", "cblock", "jump", "recover"].includes(this.state)) {
+        const d = Math.sign(opp.x - this.x); if (d) this.face = d;
+      }
+      this.hpShow += (this.hp - this.hpShow) * Math.min(1, dt * (this.hpShow - this.hp > 0 ? 2.5 : 10));
+      if (this.state === "walk") this.walkPh += Math.abs(this.vx) * dt * 0.045;
+      this.animate(dt);
+    }
+    land() {
+      if (this.state === "attack" && this.atk.name === "air") { this.state = "recover"; this.st = 0; this.vx = 0; }
+      else if (this.state === "jump") { this.vx = 0; }
+    }
+    target() {
+      const s = this.state;
+      if (s === "attack") {
+        const a = this.atk;
+        if (a.name === "air" || this.st < a.start + a.active) return POSES[a.name];
+        return a.name === "sweep" ? POSES.crouch : POSES.idle;
+      }
+      if (s === "walk") {
+        const ph = this.walkPh, sw = Math.sin(ph);
+        return P({ ft: .3 + .5 * sw, fk: .35 + .45 * Math.max(0, Math.cos(ph)), bt: -.2 - .5 * sw, bk: .35 + .45 * Math.max(0, -Math.cos(ph)), lean: .14 });
+      }
+      if (s === "idle") { const b = Math.sin(clock * 3 + (this.face > 0 ? 0 : 1.7)); return P({ fe: 1.7 + .12 * b, be: 2.1 + .1 * b, fk: .45 + .06 * b, bk: .35 + .06 * b }); }
+      if (s === "blockstun") return this.blockLow ? POSES.cblock : POSES.block;
+      if (s === "ko" || s === "down") return POSES.down;
+      if (s === "rise" || s === "recover") return POSES.crouch;
+      return POSES[s] || POSES.idle;
+    }
+    animate(dt) {
+      const t = this.target(), k = Math.min(1, dt * (this.state === "attack" ? 32 : this.state === "ko" ? 7 : 20));
+      for (const key of KEYS) this.pose[key] += (t[key] - this.pose[key]) * k;
+    }
+    skel(p) {
+      const L = LEN, add = (o, len, a) => ({ x: o.x + len * Math.sin(a), y: o.y + len * Math.cos(a) });
+      const dF = L.thigh * Math.cos(p.ft) + L.shin * Math.cos(p.ft - p.fk);
+      const dB = L.thigh * Math.cos(p.bt) + L.shin * Math.cos(p.bt - p.bk);
+      const hip = { x: 0, y: -Math.max(dF, dB, 14) };
+      const kF = add(hip, L.thigh, p.ft), fF = add(kF, L.shin, p.ft - p.fk);
+      const kB = add(hip, L.thigh, p.bt), fB = add(kB, L.shin, p.bt - p.bk);
+      const neck = { x: hip.x + L.torso * Math.sin(p.lean), y: hip.y - L.torso * Math.cos(p.lean) };
+      const ha = p.lean + p.head;
+      const head = { x: neck.x + (L.neck + L.head) * Math.sin(ha), y: neck.y - (L.neck + L.head) * Math.cos(ha) };
+      const sh = { x: hip.x + (neck.x - hip.x) * 0.9, y: hip.y + (neck.y - hip.y) * 0.9 };
+      const eF = add(sh, L.upper, p.fa), hF = add(eF, L.fore, p.fa + p.fe);
+      const eB = add(sh, L.upper, p.ba), hB = add(eB, L.fore, p.ba + p.be);
+      const pts = { hip, kF, fF, kB, fB, neck, head, sh, eF, hF, eB, hB };
+      const cr = Math.cos(p.rot), sr = Math.sin(p.rot), lift = p.rot ? -9 * Math.min(1, -p.rot) : 0;
+      const out = {};
+      for (const n in pts) {
+        const q = pts[n], x = q.x * cr - q.y * sr, y = q.x * sr + q.y * cr;
+        out[n] = { x: this.x + x * this.face, y: this.y + y + lift };
+      }
+      out.headAngle = ha + p.rot;
+      return out;
+    }
+    hurtbox() {
+      const s = this.skel(this.pose);
+      return { x0: this.x - 24, x1: this.x + 24, y0: s.head.y - LEN.head - 2, y1: this.y };
+    }
+    attackPoint() { return this.skel(POSES[this.atk.name])[this.atk.pt]; }
+  }
+
+  // ---------------- AI ----------------
+  const LEVELS = [
+    { name: "Moth", accent: "#c9b8ff", react: .5, block: .22, aggr: .35, combo: .1, title: "Moth" },
+    { name: "Iron Crane", accent: "#5fd6b4", react: .3, block: .5, aggr: .55, combo: .35 },
+    { name: "Grey Heron", accent: "#7fb8ff", react: .17, block: .78, aggr: .72, combo: .6 },
+  ];
+  class AI {
+    constructor(me, opp, lv) { this.me = me; this.opp = opp; this.lv = lv; this.timer = .6; this.plan = { move: 0, block: false, down: false, hold: 0 }; this.events = []; }
+    think(dt) {
+      const me = this.me, o = this.opp, lv = this.lv;
+      const cmd = { move: this.plan.move, block: this.plan.block, down: this.plan.down, up: false, punch: false, kick: false, dash: false };
+      this.plan.hold -= dt;
+      if (this.plan.hold <= 0) Object.assign(this.plan, { move: 0, block: false, down: false });
+      for (const e of this.events) e.t -= dt;
+      while (this.events.length && this.events[0].t <= 0) {
+        const e = this.events.shift();
+        cmd[e.key] = true; if (e.move != null) cmd.move = e.move; if (e.down) cmd.down = true;
+      }
+      this.timer -= dt;
+      const d = o.x - me.x, dist = Math.abs(d), dir = Math.sign(d) || 1;
+      const threat = o.state === "attack" && o.st < o.atk.start + o.atk.active && dist < 175;
+      if (threat && !this.reacted && Math.random() < lv.block * dt * 14 && me.free) {
+        this.reacted = true;
+        Object.assign(this.plan, { block: true, down: o.atk.level === "low", move: 0, hold: .38 });
+        this.events = [];
+      }
+      if (!threat) this.reacted = false;
+      if (this.timer > 0 || this.events.length) return cmd;
+      this.timer = lv.react * (0.6 + Math.random() * 0.8);
+      if (!me.free) return cmd;
+      const r = Math.random();
+      if (o.state === "down" || o.state === "rise") {
+        Object.assign(this.plan, { move: dist < 140 ? -dir : dist > 170 ? dir : 0, hold: .3 });
+      } else if (dist > 230) {
+        if (r < .14) this.events.push({ t: 0, key: "up", move: dir }, { t: .2, key: "kick" });
+        else if (r < .32) this.events.push({ t: 0, key: "dash", move: dir });
+        else Object.assign(this.plan, { move: dir, hold: .35 });
+      } else if (dist > 105) {
+        if (r < lv.aggr * .25) this.events.push({ t: 0, key: "dash", move: dir });
+        else if (r < lv.aggr * .25 + .1) this.events.push({ t: 0, key: "up", move: dir }, { t: .18, key: "kick" });
+        else Object.assign(this.plan, { move: dir, hold: .25 });
+      } else if (Math.random() < lv.aggr) {
+        const c = Math.random();
+        if (c < lv.combo * .5) this.events.push({ t: 0, key: "punch" }, { t: .16, key: "kick" });
+        else if (c < .35) this.events.push({ t: 0, key: "punch" });
+        else if (c < .58) this.events.push({ t: 0, key: "kick" });
+        else if (c < .76) this.events.push({ t: 0, key: "kick", down: true });
+        else if (dist < 72) this.events.push({ t: 0, key: "punch", down: true });
+        else this.events.push({ t: 0, key: "punch" }, { t: .16, key: "kick" });
+      } else if (r < .5) {
+        Object.assign(this.plan, { block: true, down: Math.random() < .3, hold: .35 });
+      } else {
+        Object.assign(this.plan, { move: -dir, hold: .3 });
+      }
+      return cmd;
+    }
+  }
+
+  // ---------------- input ----------------
+  const held = {}, pressed = {};
+  const KEYMAP = { a: "left", arrowleft: "left", d: "right", arrowright: "right", w: "up", arrowup: "up", s: "down", arrowdown: "down",
+    j: "punch", z: "punch", k: "kick", x: "kick", l: "block", c: "block", " ": "dash", shift: "dash" };
+  function press(k) { if (!held[k]) pressed[k] = true; held[k] = true; }
+  function release(k) { held[k] = false; }
+  addEventListener("keydown", e => {
+    const k = KEYMAP[e.key.toLowerCase()];
+    if (k && game.mode === "fight") { e.preventDefault(); press(k); }
+    if ((e.key === "Enter") && !$("title").hidden) { e.preventDefault(); startMatch(); }
+    if ((e.key === "Enter") && !$("end").hidden) { e.preventDefault(); startMatch(); }
+  });
+  addEventListener("keyup", e => { const k = KEYMAP[e.key.toLowerCase()]; if (k) release(k); });
+  addEventListener("blur", () => { for (const k in held) held[k] = false; });
+  document.querySelectorAll(".pad button").forEach(b => {
+    const k = b.dataset.key;
+    b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); b.classList.add("on"); press(k); audio(); });
+    const up = () => { b.classList.remove("on"); release(k); };
+    b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
+  });
+  function enableTouch() { stage.classList.add("touch"); $("touchTip").hidden = false; $("keysHelp").hidden = true; }
+  if (matchMedia("(pointer: coarse)").matches) enableTouch();
+  addEventListener("touchstart", enableTouch, { once: true, passive: true });
+
+  function playerCmd() {
+    const c = { move: (held.right ? 1 : 0) - (held.left ? 1 : 0), down: !!held.down, block: !!held.block,
+      up: !!pressed.up, punch: !!pressed.punch, kick: !!pressed.kick, dash: !!pressed.dash };
+    for (const k in pressed) delete pressed[k];
+    return c;
+  }
+
+  // ---------------- game flow ----------------
+  const player = new Fighter("Kestrel", C.ember);
+  const foe = new Fighter("Iron Crane", C.jade);
+  let ai = null, level = 1;
+  try { const s = parseInt(localStorage.getItem("lantern-duel-level"), 10); if (s >= 0 && s <= 2) level = s; } catch (e) {}
+  const game = { mode: "title", round: 1, wins: [0, 0], timer: 60, phase: "idle", phaseT: 0, slow: 1, hitstop: 0, shake: 0, banner: null, sparks: [] };
+
+  function setLevel(i) {
+    level = i;
+    document.querySelectorAll("#diff button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.d === i)));
+    try { localStorage.setItem("lantern-duel-level", String(i)); } catch (e) {}
+  }
+  document.querySelectorAll("#diff button").forEach(b => b.addEventListener("click", () => setLevel(+b.dataset.d)));
+  setLevel(level);
+
+  function startMatch() {
+    audio();
+    const lv = LEVELS[level];
+    foe.name = lv.name; foe.accent = lv.accent;
+    ai = new AI(foe, player, lv);
+    game.wins = [0, 0]; game.round = 1;
+    $("title").hidden = true; $("end").hidden = true;
+    game.mode = "fight";
+    startRound();
+  }
+  function startRound() {
+    player.reset(300, 1); foe.reset(660, -1);
+    game.timer = 60; game.phase = "intro"; game.phaseT = 0; game.slow = 1; game.sparks = [];
+    ai.events = []; ai.timer = .8;
+    for (const k in held) held[k] = false;
+    sfx.gong();
+  }
+  function endRound(winner, why) {
+    game.phase = "roundEnd"; game.phaseT = 0;
+    if (winner) game.wins[winner === player ? 0 : 1]++;
+    game.banner = why;
+    if (winner) { winner.state = "win"; winner.st = 0; winner.vx = 0; }
+  }
+  function finishMatch() {
+    game.mode = "over";
+    const won = game.wins[0] > game.wins[1];
+    const t = $("endTitle");
+    t.textContent = won ? "Victory" : "Defeat";
+    t.className = "result " + (won ? "win" : "lose");
+    $("endScore").textContent = game.wins[0] + " – " + game.wins[1];
+    $("endEyebrow").textContent = "Kestrel vs " + foe.name;
+    $("endLine").textContent = won
+      ? (level < 2 ? "The roof is yours. A harder rival is waiting." : "Grey Heron bows. Nobody on these roofs is faster than you.")
+      : "The lanterns are still lit. Try again, or block low against sweeps.";
+    $("end").hidden = false;
+    $("rematch").focus({ preventScroll: true });
+  }
+  $("start").addEventListener("click", startMatch);
+  $("rematch").addEventListener("click", startMatch);
+  $("toTitle").addEventListener("click", () => { $("end").hidden = true; $("title").hidden = false; game.mode = "title"; });
+
+  function resolveHit(a, b) {
+    if (a.state !== "attack" || a.hasHit) return;
+    const A = a.atk;
+    const active = A.name === "air" ? a.st >= A.start : a.st >= A.start && a.st < A.start + A.active;
+    if (!active || ["down", "rise", "ko", "win"].includes(b.state)) return;
+    const pt = a.attackPoint(), hb = b.hurtbox();
+    if (pt.x < hb.x0 - 6 || pt.x > hb.x1 + 6 || pt.y < hb.y0 - 6 || pt.y > hb.y1 + 4) return;
+    a.hasHit = true;
+    const facing = b.face === Math.sign(a.x - b.x);
+    const standBlock = b.state === "block" || (b.state === "blockstun" && !b.blockLow);
+    const lowBlock = b.state === "cblock" || (b.state === "blockstun" && b.blockLow);
+    const blocked = facing && ((standBlock && A.level !== "low") || (lowBlock && A.level !== "overhead"));
+    if (blocked) {
+      b.blockLow = lowBlock; b.state = "blockstun"; b.st = 0;
+      b.hp = Math.max(1, b.hp - A.dmg * 0.1);
+      b.vx = a.face * A.kb * 0.7;
+      spark(pt.x, pt.y, "#cfe8ff", 7);
+      sfx.block(); game.hitstop = 0.04;
+      return;
+    }
+    b.hp = Math.max(0, b.hp - A.dmg);
+    const heavy = A.knock || A.heavy;
+    spark(pt.x, pt.y, heavy ? C.ember : C.paper, heavy ? 16 : 10);
+    sfx.hit(heavy);
+    game.hitstop = heavy ? 0.09 : 0.06;
+    if (!reduceMotion) game.shake = heavy ? 9 : 4;
+    b.buffer = null;
+    if (b.hp <= 0) {
+      b.state = "ko"; b.st = 0; b.vy = -420; b.y -= 1; b.vx = a.face * A.kb * 1.3;
+      game.slow = 0.3; sfx.ko(); game.phase = "ko"; game.phaseT = 0;
+    } else if (A.knock) {
+      b.state = "down"; b.st = 0; b.vy = -330; b.y -= 1; b.vx = a.face * A.kb;
+    } else {
+      b.state = "hit"; b.st = 0; b.hitstun = A.hs; b.vx = a.face * A.kb;
+      if (!b.grounded) { b.state = "down"; b.vx = a.face * A.kb; }
+    }
+  }
+  function spark(x, y, col, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = 180 + Math.random() * 420;
+      game.sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.25 + Math.random() * 0.2, t: 0, col });
+    }
+    game.sparks.push({ ring: true, x, y, t: 0, life: 0.22, col });
+  }
+  function separate() {
+    const dx = foe.x - player.x, overlapY = Math.abs(foe.y - player.y) < 90;
+    if (overlapY && Math.abs(dx) < 46 && !["ko"].includes(player.state) && !["ko"].includes(foe.state)) {
+      const push = (46 - Math.abs(dx)) / 2, s = Math.sign(dx) || 1;
+      player.x -= push * s; foe.x += push * s;
+      player.x = Math.max(40, Math.min(W - 40, player.x)); foe.x = Math.max(40, Math.min(W - 40, foe.x));
+    }
+  }
+
+  function step(dt) {
+    clock += dt;
+    if (game.phase === "intro") {
+      game.phaseT += dt;
+      game.banner = game.phaseT < 1.1 ? "Round " + game.round : "Fight";
+      if (game.phaseT > 1.6) { game.phase = "fight"; game.banner = null; }
+      player.update(dt, foe); foe.update(dt, player);
+      playerCmd();
+      return;
+    }
+    if (game.phase === "fight") {
+      player.control(playerCmd());
+      foe.control(ai.think(dt));
+      game.timer -= dt;
+      if (game.timer <= 0) {
+        game.timer = 0;
+        const w = player.hp > foe.hp ? player : foe.hp > player.hp ? foe : null;
+        endRound(w, "Time");
+      }
+    } else playerCmd();
+    player.update(dt, foe); foe.update(dt, player);
+    separate();
+    if (game.phase === "fight") { resolveHit(player, foe); resolveHit(foe, player); }
+    if (game.phase === "ko") {
+      game.phaseT += dt / Math.max(game.slow, 0.01);
+      game.banner = "K.O.";
+      if (game.phaseT > 1.3) { game.slow = 1; endRound(player.hp > 0 ? player : foe, "K.O."); }
+    } else if (game.phase === "roundEnd") {
+      game.phaseT += dt;
+      if (game.phaseT > 2.4) {
+        if (game.wins[0] >= 2 || game.wins[1] >= 2) { game.phase = "done"; finishMatch(); }
+        else { game.round++; startRound(); }
+      }
+    }
+  }
+
+  // ---------------- scenery ----------------
+  let rnd = 7;
+  const seeded = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  const bg = document.createElement("canvas"); bg.width = W; bg.height = H;
+  (function paintBackdrop() {
+    const g = bg.getContext("2d");
+    const sky = g.createLinearGradient(0, 0, 0, GROUND);
+    sky.addColorStop(0, "#1a0d22"); sky.addColorStop(0.45, "#4a1d3a"); sky.addColorStop(0.78, "#b4483e"); sky.addColorStop(1, "#ff9a5c");
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    // moon
+    const mx = 690, my = 150;
+    const glow = g.createRadialGradient(mx, my, 20, mx, my, 220);
+    glow.addColorStop(0, "rgba(255,226,196,0.45)"); glow.addColorStop(1, "rgba(255,226,196,0)");
+    g.fillStyle = glow; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#ffe8d2"; g.beginPath(); g.arc(mx, my, 62, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "rgba(220,170,160,0.35)";
+    [[-18, -12, 13], [20, 14, 9], [6, -28, 6], [-8, 24, 7]].forEach(([x, y, r]) => { g.beginPath(); g.arc(mx + x, my + y, r, 0, Math.PI * 2); g.fill(); });
+    // distant hills of roofs
+    function roofs(baseY, col, minW, maxW, minH, maxH, eave) {
+      g.fillStyle = col;
+      let x = -20;
+      while (x < W + 20) {
+        const w = minW + seeded() * (maxW - minW), h = minH + seeded() * (maxH - minH), top = baseY - h;
+        g.fillRect(x + w * 0.12, top, w * 0.76, H - top);
+        g.beginPath();
+        g.moveTo(x - eave, top + 6);
+        g.quadraticCurveTo(x + w * 0.25, top + 2, x + w * 0.35, top - 16);
+        g.lineTo(x + w * 0.65, top - 16);
+        g.quadraticCurveTo(x + w * 0.75, top + 2, x + w + eave, top + 6);
+        g.closePath(); g.fill();
+        if (seeded() < 0.35) { // pagoda tier
+          const tw = w * 0.5, tx = x + w * 0.25, tt = top - 16 - 26;
+          g.fillRect(tx + tw * 0.15, tt, tw * 0.7, 30);
+          g.beginPath(); g.moveTo(tx - eave * 0.6, tt + 4); g.quadraticCurveTo(tx + tw * 0.3, tt, tx + tw * 0.4, tt - 12);
+          g.lineTo(tx + tw * 0.6, tt - 12); g.quadraticCurveTo(tx + tw * 0.7, tt, tx + tw + eave * 0.6, tt + 4); g.closePath(); g.fill();
+        }
+        x += w + 6 + seeded() * 30;
+      }
+    }
+    roofs(GROUND - 120, "#5a2342", 60, 130, 10, 60, 10);
+    roofs(GROUND - 60, "#3a1530", 90, 170, 10, 50, 14);
+    // windows glowing in the near row
+    g.fillStyle = "rgba(255,170,90,0.55)";
+    for (let i = 0; i < 26; i++) { const x = seeded() * W, y = GROUND - 30 - seeded() * 40; g.fillRect(x, y, 6, 8); }
+    // foreground roof
+    const roof = g.createLinearGradient(0, GROUND, 0, H);
+    roof.addColorStop(0, "#2a1428"); roof.addColorStop(1, "#0d0710");
+    g.fillStyle = roof; g.fillRect(0, GROUND, W, H - GROUND);
+    g.fillStyle = "rgba(255,160,110,0.35)"; g.fillRect(0, GROUND, W, 2);
+    g.strokeStyle = "rgba(255,160,110,0.09)"; g.lineWidth = 2;
+    for (let row = 0; row < 5; row++) {
+      const y = GROUND + 14 + row * 18, off = row % 2 ? 14 : 0;
+      for (let x = -28 + off; x < W + 28; x += 28) { g.beginPath(); g.arc(x, y - 8, 14, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke(); }
+    }
+  })();
+
+  const lanterns = Array.from({ length: 7 }, (_, i) => ({ x: 70 + i * 137, ph: i * 1.3 }));
+  const embers = Array.from({ length: 34 }, () => ({ x: Math.random() * W, y: Math.random() * GROUND, s: 0.6 + Math.random() * 1.6, v: 10 + Math.random() * 28, ph: Math.random() * 6 }));
+  const ropeY = x => 46 + 34 * Math.sin(Math.PI * (x / W));
+
+  function drawScene(t, dt) {
+    ctx.drawImage(bg, 0, 0);
+    // embers
+    for (const e of embers) {
+      if (!reduceMotion) { e.y -= e.v * dt; e.x += Math.sin(t + e.ph) * 8 * dt - 6 * dt; }
+      if (e.y < -10) { e.y = GROUND; e.x = Math.random() * W; }
+      if (e.x < -10) e.x = W + 10;
+      ctx.fillStyle = "rgba(255,180,120," + (0.35 + 0.3 * Math.sin(t * 3 + e.ph)) + ")";
+      ctx.fillRect(e.x, e.y, e.s, e.s);
+    }
+    // rope and lanterns
+    ctx.strokeStyle = "rgba(10,5,12,0.8)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); for (let x = 0; x <= W; x += 16) { const y = ropeY(x); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke();
+    for (const l of lanterns) {
+      const sw = reduceMotion ? 0 : Math.sin(t * 1.4 + l.ph) * 0.09, top = ropeY(l.x);
+      ctx.save(); ctx.translate(l.x, top); ctx.rotate(sw);
+      const flick = 0.85 + 0.15 * Math.sin(t * 9 + l.ph * 3);
+      const gl = ctx.createRadialGradient(0, 34, 4, 0, 34, 70);
+      gl.addColorStop(0, "rgba(255,120,70," + 0.45 * flick + ")"); gl.addColorStop(1, "rgba(255,120,70,0)");
+      ctx.fillStyle = gl; ctx.fillRect(-70, -36, 140, 140);
+      ctx.strokeStyle = "rgba(10,5,12,0.9)"; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 14); ctx.stroke();
+      ctx.fillStyle = "#1b0d12"; ctx.fillRect(-9, 12, 18, 4); ctx.fillRect(-9, 52, 18, 4);
+      ctx.fillStyle = "rgba(255," + Math.round(80 + 40 * flick) + ",60,0.95)";
+      ctx.beginPath(); ctx.ellipse(0, 34, 15, 20, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(90,20,20,0.5)"; ctx.lineWidth = 1;
+      for (const k of [-7, 0, 7]) { ctx.beginPath(); ctx.ellipse(0, 34, Math.abs(k) + 1, 20, 0, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.fillStyle = "#1b0d12"; ctx.fillRect(-1, 56, 2, 10);
+      ctx.restore();
+    }
+  }
+
+  function drawFighter(f, t) {
+    const s = f.skel(f.pose);
+    // ground shadow
+    const air = Math.max(0, GROUND - f.y);
+    ctx.fillStyle = "rgba(0,0,0," + (0.35 - Math.min(0.25, air / 600)) + ")";
+    ctx.beginPath(); ctx.ellipse(f.x - (f.pose.rot ? 60 * f.face : 0), GROUND + 3, 38 - Math.min(18, air / 10), 6, 0, 0, Math.PI * 2); ctx.fill();
+
+    // trailing ribbons: headband and sash
+    const back = -f.face, wind = f.state === "dash" || f.state === "walk" ? 1.4 : 1;
+    function ribbon(o, len, width) {
+      ctx.strokeStyle = f.accent; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(o.x, o.y);
+      let x = o.x, y = o.y;
+      for (let i = 1; i <= 5; i++) {
+        x += back * len / 5 * wind; y += Math.sin(t * 7 + i * 0.9 + f.x * 0.01) * 3 + 1.2 * i * 0.6;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const headBack = { x: s.head.x + back * 9, y: s.head.y - 2 };
+    ribbon(headBack, 34, 3);
+    ribbon({ x: s.hip.x + back * 6, y: s.hip.y - 4 }, 26, 4);
+
+    const seg = (a, b, w) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); };
+    const limb = (a, b, c, w) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.stroke(); };
+    function body(dx, dy, front, backCol) {
+      ctx.save(); ctx.translate(dx, dy); ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.strokeStyle = backCol;
+      limb(s.hip, s.kB, s.fB, 11); limb(s.sh, s.eB, s.hB, 9);
+      ctx.strokeStyle = front;
+      seg(s.hip, s.neck, 19);
+      ctx.fillStyle = front; ctx.beginPath(); ctx.arc(s.head.x, s.head.y, LEN.head, 0, Math.PI * 2); ctx.fill();
+      limb(s.hip, s.kF, s.fF, 11); limb(s.sh, s.eF, s.hF, 9);
+      ctx.restore();
+    }
+    body(1.6, -1.6, C.rim, C.rim);
+    body(0, 0, C.ink, C.inkBack);
+    // sash knot and headband
+    ctx.fillStyle = f.accent;
+    ctx.save(); ctx.translate(s.hip.x, s.hip.y - 3); ctx.rotate(f.pose.lean * f.face + f.pose.rot * f.face); ctx.fillRect(-11, -3, 22, 6); ctx.restore();
+    ctx.save(); ctx.translate(s.head.x, s.head.y); ctx.rotate(s.headAngle * f.face);
+    ctx.fillRect(-LEN.head, -5, LEN.head * 2, 3.5);
+    // eye glint
+    ctx.fillStyle = f === foe ? f.accent : C.paper; ctx.globalAlpha = f.state === "ko" ? 0 : 0.9;
+    ctx.fillRect(f.face * 5 - 2, 0, 4, 1.8); ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  function drawSparks(dt) {
+    game.sparks = game.sparks.filter(p => (p.t += dt) < p.life);
+    for (const p of game.sparks) {
+      const k = p.t / p.life;
+      ctx.strokeStyle = p.col; ctx.globalAlpha = 1 - k;
+      if (p.ring) { ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p.x, p.y, 8 + k * 40, 0, Math.PI * 2); ctx.stroke(); }
+      else {
+        p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.9; p.vy *= 0.9;
+        ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function bar(x, y, w, h, frac, show, mirror, col) {
+    const skew = 12;
+    const shape = (fx0, fx1) => {
+      ctx.beginPath();
+      if (!mirror) { ctx.moveTo(x + fx0 * w + skew, y); ctx.lineTo(x + fx1 * w + skew, y); ctx.lineTo(x + fx1 * w, y + h); ctx.lineTo(x + fx0 * w, y + h); }
+      else { ctx.moveTo(x + w - fx0 * w - skew, y); ctx.lineTo(x + w - fx1 * w - skew, y); ctx.lineTo(x + w - fx1 * w, y + h); ctx.lineTo(x + w - fx0 * w, y + h); }
+      ctx.closePath();
+    };
+    ctx.fillStyle = "rgba(7,5,10,0.7)"; shape(0, 1); ctx.fill();
+    ctx.fillStyle = "rgba(246,231,214,0.75)"; shape(1 - show, 1); ctx.fill();
+    const grad = ctx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, col); grad.addColorStop(1, "#b3422e");
+    ctx.fillStyle = frac < 0.25 ? "#ff3b3b" : grad; shape(1 - frac, 1); ctx.fill();
+    ctx.strokeStyle = "rgba(246,231,214,0.35)"; ctx.lineWidth = 1; shape(0, 1); ctx.stroke();
+  }
+
+  function drawHUD() {
+    const bw = 350, by = 24;
+    bar(30, by, bw, 20, player.hp / 100, player.hpShow / 100, true, "#ffb070");
+    bar(W - 30 - bw, by, bw, 20, foe.hp / 100, foe.hpShow / 100, false, "#ffb070");
+    ctx.font = "600 26px " + FONT; ctx.textBaseline = "top";
+    ctx.fillStyle = C.paper; ctx.textAlign = "left"; ctx.fillText(player.name.toUpperCase(), 32, by + 24);
+    ctx.textAlign = "right"; ctx.fillText(foe.name.toUpperCase(), W - 32, by + 24);
+    // round pips
+    for (let i = 0; i < 2; i++) {
+      ctx.fillStyle = i < game.wins[0] ? C.ember : "rgba(246,231,214,0.2)";
+      ctx.beginPath(); ctx.arc(30 + bw - 8 - i * 18, by + 36, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = i < game.wins[1] ? C.ember : "rgba(246,231,214,0.2)";
+      ctx.beginPath(); ctx.arc(W - 30 - bw + 8 + i * 18, by + 36, 6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.textAlign = "center"; ctx.font = "700 54px " + FONT; ctx.fillStyle = game.timer < 10 ? C.lantern : C.paper;
+    ctx.fillText(String(Math.ceil(game.timer)).padStart(2, "0"), W / 2, by - 8);
+  }
+
+  function drawBanner() {
+    if (!game.banner) return;
+    const txt = game.banner.toUpperCase();
+    const age = game.phase === "intro" ? (game.phaseT < 1.1 ? game.phaseT : game.phaseT - 1.1) : game.phaseT;
+    const sc = reduceMotion ? 1 : 1 + Math.max(0, 0.35 - age) * 1.2;
+    ctx.save(); ctx.translate(W / 2, H * 0.42); ctx.scale(sc, sc);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "700 120px " + FONT;
+    ctx.lineWidth = 10; ctx.strokeStyle = "rgba(7,5,10,0.85)"; ctx.strokeText(txt, 0, 0);
+    ctx.fillStyle = txt === "FIGHT" || txt === "K.O." ? C.ember : C.paper; ctx.fillText(txt, 0, 0);
+    if (game.phase === "roundEnd") {
+      const w = player.state === "win" ? player.name : foe.state === "win" ? foe.name : null;
+      ctx.font = "600 40px " + FONT; ctx.lineWidth = 6;
+      const sub = w ? w.toUpperCase() + " TAKES THE ROUND" : "DRAW";
+      ctx.strokeText(sub, 0, 78); ctx.fillStyle = C.paper; ctx.fillText(sub, 0, 78);
+    }
+    ctx.restore();
+  }
+
+  // ---------------- loop ----------------
+  let vw = 0, vh = 0, scale = 1, ox = 0, oy = 0, dpr = 1;
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    vw = r.width; vh = r.height;
+    cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+    scale = Math.min(vw / W, vh / H);
+    ox = (vw - W * scale) / 2; oy = (vh - H * scale) / 2;
+    if (stage.classList.contains("touch") && vh > vw) oy = Math.max(8, (vh - H * scale) * 0.28);
+  }
+  new ResizeObserver(resize).observe(stage);
+  resize();
+
+  // the title screen shows a live sparring match between two AIs
+  let demo = true;
+  const demoAI = [new AI(player, foe, LEVELS[1]), null];
+  function setupDemo() {
+    player.reset(330, 1); foe.reset(630, -1);
+    foe.name = LEVELS[level].name; foe.accent = LEVELS[level].accent;
+    demoAI[0] = new AI(player, foe, LEVELS[1]); demoAI[1] = new AI(foe, player, LEVELS[1]);
+  }
+  setupDemo();
+
+  let last = performance.now();
+  function frame(now) {
+    let dt = Math.min(0.033, (now - last) / 1000); last = now;
+    const t = now / 1000;
+    if (game.mode === "fight") {
+      demo = false;
+      if (game.hitstop > 0) game.hitstop -= dt;
+      else {
+        const sd = dt * game.slow;
+        step(sd);
+      }
+      game.shake *= Math.exp(-dt * 14);
+    } else if (game.mode === "title") {
+      if (!demo) { setupDemo(); demo = true; }
+      clock += dt;
+      player.control(demoAI[0].think(dt)); foe.control(demoAI[1].think(dt));
+      player.update(dt, foe); foe.update(dt, player); separate();
+      // keep the demo going: no damage, gentle flinch on contact
+      for (const [a, b] of [[player, foe], [foe, player]]) {
+        if (a.state === "attack" && !a.hasHit) {
+          const A = a.atk, act = A.name === "air" ? a.st >= A.start : a.st >= A.start && a.st < A.start + A.active;
+          if (act && !["down", "rise"].includes(b.state)) {
+            const pt = a.attackPoint(), hb = b.hurtbox();
+            if (pt.x > hb.x0 - 6 && pt.x < hb.x1 + 6 && pt.y > hb.y0 - 6 && pt.y < hb.y1 + 4) {
+              a.hasHit = true;
+              if (b.state === "block" || b.state === "cblock") { b.vx = a.face * 120; spark(pt.x, pt.y, "#cfe8ff", 5); }
+              else { b.state = A.knock ? "down" : "hit"; b.st = 0; b.hitstun = .25; b.vx = a.face * A.kb * .7; if (A.knock) { b.vy = -300; b.y -= 1; } spark(pt.x, pt.y, C.paper, 7); }
+            }
+          }
+        }
+      }
+    } else {
+      clock += dt; player.update(dt, foe); foe.update(dt, player);
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#120a17"; ctx.fillRect(0, 0, vw, vh);
+    const sx = game.shake > 0.3 ? (Math.random() - 0.5) * game.shake : 0, sy = game.shake > 0.3 ? (Math.random() - 0.5) * game.shake : 0;
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (ox + sx * scale), dpr * (oy + sy * scale));
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+    drawScene(t, dt);
+    const order = player.state === "attack" ? [foe, player] : [player, foe];
+    for (const f of order) drawFighter(f, t);
+    drawSparks(dt * (game.mode === "fight" ? game.slow : 1));
+    if (game.mode !== "title") { drawHUD(); drawBanner(); }
+    ctx.restore();
+    requestAnimationFrame(frame);
+  }
+  const fontsReady = document.fonts && document.fonts.load ? document.fonts.load("600 40px Teko").catch(() => {}) : Promise.resolve();
+  Promise.race([fontsReady, new Promise(r => setTimeout(r, 1200))]).then(() => { last = performance.now(); requestAnimationFrame(frame); });
+})();
+</script>
