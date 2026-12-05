@@ -1,6 +1,6 @@
 # Night Arcade
 
-Two browser games, each a single HTML file. Open `index.html` for a menu, or go straight to a game below.
+Three browser games, each a single HTML file. Open `index.html` for a menu, or go straight to a game below.
 
 ---
 
@@ -38,3 +38,22 @@ Open `lantern-duel/index.html` in a browser.
 | `Space` | Dash |
 
 On phones, on-screen buttons appear automatically.
+
+---
+
+## Redline Siege
+
+An original first-person wave shooter built on a dependency-free raycasting engine. Defend a walled compound against escalating waves of hostiles using the AR-7 carbine, with scavenged ammo and medkits, a radar, headshots, and health that regenerates when you stay out of fire.
+
+Open `redline-siege/index.html` in a desktop browser (click to capture the mouse).
+
+| Key | Action |
+| --- | --- |
+| `W` `A` `S` `D` | Move |
+| Mouse | Aim |
+| Left click (hold) | Fire |
+| `R` | Reload |
+| `Shift` | Sprint |
+| `Esc` / `P` | Pause |
+
+Your best score is saved in the browser.
