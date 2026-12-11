@@ -21,6 +21,7 @@
 }
 html { height: 100%; box-sizing: border-box; background: var(--stage); }
 *, *::before, *::after { box-sizing: inherit; }
+[hidden] { display: none !important; }
 body {
   height: 100%;
   background: var(--stage);
@@ -47,7 +48,7 @@ header { display: flex; align-items: flex-end; justify-content: space-between; g
 .board { position: relative; flex: 1; min-height: 0; border-radius: 16px; overflow: hidden; background: var(--lane); box-shadow: 0 0 0 1px var(--line), 0 30px 80px -30px rgba(255, 181, 71, 0.25); touch-action: none; cursor: pointer; }
 canvas { display: block; width: 100%; height: 100%; }
 .score { position: absolute; top: 14px; left: 0; right: 0; text-align: center; pointer-events: none; font-weight: 800; font-size: clamp(2.6rem, 9vh, 4.2rem); line-height: 1; font-variant-numeric: tabular-nums; color: var(--ivory); text-shadow: 0 2px 20px rgba(0,0,0,0.6); }
-.hint { position: absolute; top: 28%; left: 18px; right: 18px; text-align: center; pointer-events: none; color: var(--muted); font-size: 0.95rem; line-height: 1.45; text-wrap: balance; }
+.hint { position: absolute; top: 28%; left: 18px; right: 18px; background: rgba(15,17,27,0.82); border-radius: 12px; padding: 12px 14px; text-align: center; pointer-events: none; color: var(--muted); font-size: 0.95rem; line-height: 1.45; text-wrap: balance; }
 .hint strong { color: var(--ivory); font-weight: 600; }
 
 .over { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 11, 18, 0.72); backdrop-filter: blur(4px); }
@@ -63,6 +64,13 @@ button.play { font: 600 1.05rem var(--display); color: var(--stage); background:
 button.play:focus-visible { outline: 2px solid var(--ivory); outline-offset: 3px; }
 button.play:active { transform: translateY(1px); }
 
+.songs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; transition: opacity .2s; }
+.songs::-webkit-scrollbar { display: none; }
+.songs button { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; font: 600 0.85rem var(--display); color: var(--ivory); background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 11px; cursor: pointer; }
+.songs button small { font: 400 0.66rem var(--mono); color: var(--muted); letter-spacing: 0.02em; }
+.songs button[aria-checked="true"] { border-color: var(--tile); background: rgba(255,181,71,0.12); }
+.songs button:focus-visible { outline: 2px solid var(--ivory); outline-offset: 2px; }
+.playing .songs { opacity: 0.35; pointer-events: none; }
 .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .keys kbd { font-family: var(--mono); font-size: 0.78rem; text-align: center; color: var(--muted); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 8px; padding: 6px 0; transition: color .1s, border-color .1s; }
 .keys kbd.on { color: var(--tile); border-color: var(--tile-deep); }
@@ -78,15 +86,18 @@ button.play:active { transform: translateY(1px); }
     </div>
   </header>
 
+  <div class="songs" id="songs" role="radiogroup" aria-label="Song"></div>
+
   <div class="board" id="board">
     <canvas id="cv"></canvas>
     <div class="score" id="score">0</div>
-    <div class="hint" id="hint">Tap the amber keys <strong>from the bottom up</strong>. Every key plays the next note. Miss one, or touch an empty lane, and the song stops.</div>
+    <div class="hint" id="hint">Pick a song above, then tap the amber keys <strong>from the bottom up</strong>. Every key plays the next note. Miss one, or touch an empty lane, and the song stops.</div>
     <div class="over" id="over" hidden>
       <div class="card">
         <div class="label">Notes played</div>
         <div class="big" id="finalScore">0</div>
         <div class="reason" id="reason">You touched an empty lane.</div>
+        <div class="reason" id="songLine">Ode to Joy</div>
         <div class="newbest" id="newBest" hidden>New best</div>
         <div class="stats">
           <div>Best<b id="finalBest">0</b></div>
@@ -108,14 +119,31 @@ button.play:active { transform: translateY(1px); }
   const START_SPEED = 2.2, SPEED_STEP = 0.035, MAX_SPEED = 7.5; // rows per second
   const KEYMAP = { d: 0, f: 1, j: 2, k: 3, "1": 0, "2": 1, "3": 2, "4": 3 };
 
-  // Ode to Joy (Beethoven, public domain), one MIDI note per key
-  const MELODY = [
-    64,64,65,67,67,65,64,62,60,60,62,64,64,62,62,
-    64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,
-    62,62,64,60,62,64,65,64,60,62,64,65,64,62,60,62,55,
-    64,64,65,67,67,65,64,62,60,60,62,64,62,60,60
+  // Public-domain melodies, one MIDI note per key. bass[] plays every `every` keys.
+  const SONGS = [
+    { id: "ode", name: "Ode to Joy", by: "Beethoven, 1824", every: 4, bass: [48, 43, 45, 41],
+      notes: [64,64,65,67,67,65,64,62,60,60,62,64,64,62,62, 64,64,65,67,67,65,64,62,60,60,62,64,62,60,60,
+              62,62,64,60,62,64,65,64,60,62,64,65,64,62,60,62,55, 64,64,65,67,67,65,64,62,60,60,62,64,62,60,60] },
+    { id: "elise", name: "Für Elise", by: "Beethoven, 1810", every: 0, bassAt: { 8: 45, 12: 40, 16: 45, 26: 45, 30: 40, 34: 45 },
+      notes: [76,75,76,75,76,71,74,72,69, 60,64,69,71, 64,68,71,72, 64,76,75,76,75,76,71,74,72,69, 60,64,69,71, 64,72,71,69] },
+    { id: "mountain", name: "Mountain King", by: "Grieg, 1875", every: 4, bass: [47, 42],
+      notes: [59,61,62,64,66,62,66, 65,61,65, 64,60,64, 59,61,62,64,66,62,66,71,69,66,62,66,69,
+              64,66,67,69,71,67,71, 70,66,70, 69,65,69, 64,66,67,69,71,67,71,76,74,71,67,71,74] },
+    { id: "canon", name: "Canon in D", by: "Pachelbel, c. 1680", every: 1, bass: [50, 45, 47, 42, 43, 38, 43, 45],
+      notes: [78,76,74,73,71,69,71,73, 74,73,71,69,67,66,67,64, 66,64,62,61,59,57,59,61, 62,61,59,57,55,54,55,57] },
+    { id: "turca", name: "Rondo alla Turca", by: "Mozart, 1783", every: 4, bass: [45, 40],
+      notes: [71,69,68,69,72, 74,72,71,72,76, 77,76,75,76,83,81,80,81,83,81,80,81,84, 81,84, 83,81,79,81, 83,81,79,81, 83,81,79,78,76] },
+    { id: "minuet", name: "Minuet in G", by: "Petzold, 1725", every: 5, bass: [43, 38],
+      notes: [74,67,69,71,72, 74,67,67, 76,72,74,76,78, 79,67,67, 72,74,72,71,69, 71,72,71,69,67, 66,67,69,71,67, 69,
+              74,67,69,71,72, 74,67,67, 76,72,74,76,78, 79,67,67, 72,74,72,71,69, 71,72,71,69,67, 69,71,69,67,66, 67] },
+    { id: "jingle", name: "Jingle Bells", by: "Pierpont, 1857", every: 4, bass: [48, 43],
+      notes: [64,64,64, 64,64,64, 64,67,60,62,64, 65,65,65,65,65,64,64,64,64,62,62,64,62,67,
+              64,64,64, 64,64,64, 64,67,60,62,64, 65,65,65,65,65,64,64,64,67,67,65,62,60] },
+    { id: "twinkle", name: "Twinkle, Twinkle", by: "Traditional, 1761", every: 7, bass: [48, 41, 43, 43, 48, 41],
+      notes: [60,60,67,67,69,69,67, 65,65,64,64,62,62,60, 67,67,65,65,64,64,62, 67,67,65,65,64,64,62, 60,60,67,67,69,69,67, 65,65,64,64,62,62,60] },
   ];
-  const BASS = [48, 43, 45, 41]; // C, G, A, F under each phrase quarter
+  let song = SONGS[0];
+  try { song = SONGS.find(x => x.id === localStorage.getItem("keyfall-song")) || SONGS[0]; } catch (e) {}
 
   const $ = id => document.getElementById(id);
   const board = $("board"), cv = $("cv"), ctx = cv.getContext("2d");
@@ -126,8 +154,12 @@ button.play:active { transform: translateY(1px); }
 
   let W = 0, H = 0, dpr = 1;
   let rows, next, scroll, speed, topSpeed, state, score, noteIdx, fail, effects, failAt, scrollTarget;
-  let best = 0;
-  try { best = parseInt(localStorage.getItem("keyfall-best") || "0", 10) || 0; } catch (e) {}
+  let best = 0, encoreAt = -9, loops = 0;
+  function loadBest() {
+    best = 0;
+    try { best = parseInt(localStorage.getItem("keyfall-best-" + song.id) || (song.id === "ode" ? localStorage.getItem("keyfall-best") : "0") || "0", 10) || 0; } catch (e) {}
+  }
+  loadBest();
 
   // ---------- audio ----------
   let ac = null;
@@ -182,7 +214,8 @@ button.play:active { transform: translateY(1px); }
   function reset() {
     rows = []; next = 0; scroll = 0; scrollTarget = null;
     speed = START_SPEED; topSpeed = speed;
-    state = "ready"; score = 0; noteIdx = 0; fail = null; effects = []; failAt = 0;
+    state = "ready"; score = 0; noteIdx = 0; fail = null; effects = []; failAt = 0; loops = 0; encoreAt = -9;
+    document.querySelector(".app").classList.remove("playing");
     ensureRows();
     $("score").textContent = "0";
     $("hint").hidden = false;
@@ -200,11 +233,13 @@ button.play:active { transform: translateY(1px); }
     const now = performance.now();
     if (lane === r.lane) {
       r.hitAt = now;
-      const m = MELODY[noteIdx % MELODY.length];
-      note(m);
-      if (noteIdx % 4 === 0) note(BASS[Math.floor(noteIdx / 4) % BASS.length], 0.14, 2.2);
+      const len = song.notes.length, pos = noteIdx % len;
+      note(song.notes[pos]);
+      if (song.every && noteIdx % song.every === 0) note(song.bass[Math.floor(noteIdx / song.every) % song.bass.length], 0.14, 2.2);
+      else if (song.bassAt && song.bassAt[pos] != null) note(song.bassAt[pos], 0.14, 2.2);
+      if (pos === len - 1) { loops++; encoreAt = now; }
       noteIdx++; next++; score++;
-      if (state === "ready") { state = "play"; $("hint").hidden = true; }
+      if (state === "ready") { state = "play"; $("hint").hidden = true; document.querySelector(".app").classList.add("playing"); }
       speed = Math.min(MAX_SPEED, speed + SPEED_STEP);
       topSpeed = Math.max(topSpeed, speed);
       $("score").textContent = score;
@@ -221,13 +256,14 @@ button.play:active { transform: translateY(1px); }
     thud();
     if (f.kind === "miss") scrollTarget = Math.max(0, f.row - 1);
     const isBest = score > best;
-    if (isBest) { best = score; try { localStorage.setItem("keyfall-best", String(best)); } catch (e) {} }
+    if (isBest) { best = score; try { localStorage.setItem("keyfall-best-" + song.id, String(best)); } catch (e) {} }
     updateMeta();
     $("finalScore").textContent = score;
     $("finalBest").textContent = best;
     $("finalTempo").textContent = Math.round(topSpeed * 60);
     $("reason").textContent = f.kind === "miss" ? "A key slipped past the bottom." : "You touched an empty lane.";
     $("newBest").hidden = !(isBest && score > 0);
+    $("songLine").textContent = song.name + (loops ? " · played through " + (loops === 1 ? "once" : loops + " times") : " · " + Math.round(100 * (noteIdx % song.notes.length) / song.notes.length) + "% of the way");
     setTimeout(() => { if (state === "over") { $("over").hidden = false; $("again").focus({ preventScroll: true }); } }, 900);
   }
 
@@ -297,6 +333,15 @@ button.play:active { transform: translateY(1px); }
       rr(fail.lane * laneW + 3, y + 3, laneW - 6, rowH - 6, 10); ctx.fill();
     }
 
+    if (now - encoreAt < 1100) {
+      const k = (now - encoreAt) / 1100;
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = COL.tile;
+      ctx.font = "800 " + Math.round(W * 0.09) + "px " + css.getPropertyValue("--display");
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(loops === 1 ? "Encore!" : "Encore ×" + loops, W / 2, H * 0.42 - k * 30);
+      ctx.globalAlpha = 1;
+    }
     effects = effects.filter(e => now - e.t < 420);
     for (const e of effects) {
       const k = (now - e.t) / 420;
@@ -349,6 +394,26 @@ button.play:active { transform: translateY(1px); }
     if (k in KEYMAP) kbds[KEYMAP[k]].classList.remove("on");
   });
   $("again").addEventListener("click", reset);
+
+  const songsEl = $("songs");
+  SONGS.forEach(sg => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "radio"); b.dataset.id = sg.id; b.id = "song-" + sg.id;
+    b.innerHTML = sg.name + "<small>" + sg.by + "</small>";
+    b.addEventListener("click", () => {
+      if (state === "play") return;
+      song = sg;
+      try { localStorage.setItem("keyfall-song", sg.id); } catch (e) {}
+      markSong(); loadBest(); reset();
+      note(sg.notes[0], 0.18);
+    });
+    songsEl.appendChild(b);
+  });
+  function markSong() {
+    songsEl.querySelectorAll("button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.id === song.id)));
+    const cur = $("song-" + song.id); if (cur) songsEl.scrollLeft = Math.max(0, cur.offsetLeft - 40);
+  }
+  markSong();
 
   new ResizeObserver(resize).observe(board);
   resize();
