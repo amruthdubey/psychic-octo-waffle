@@ -130,13 +130,22 @@ class JarvisTest(unittest.TestCase):
 
     @unittest.skipUnless(jarvis.SYSTEM == "Darwin" or shutil.which("espeak-ng"), "no speech engine")
     def test_deep_voice_recording(self):
-        reply = self.post("/speech", {"text": "I am Ace; $(touch oops)"})
+        reply = self.post("/speech", {"text": "I am Ace; $(touch oops)", "style": "demon"})
         self.assertEqual((reply.status, reply.read(4)), (200, b"RIFF"))
-        self.assertEqual(self.post("/speech", {"text": "hi", "wpm": "1; oops"}).status, 400)
+        self.assertEqual(self.post("/speech", {"text": "hi", "style": "hal"}).status, 400)
 
     def test_deep_voice_reports_a_missing_engine(self):
         with mock.patch.object(jarvis, "SYSTEM", "Linux"), mock.patch.object(jarvis.shutil, "which", return_value=None):
-            self.assertEqual(self.post("/speech", {"text": "hi"}).status, 501)
+            self.assertEqual(self.post("/speech", {"text": "hi", "style": "demon"}).status, 501)
+        self.assertEqual(self.post("/speech", {"text": "hi", "style": "butler"}).status, 501)
+
+    def test_damaged_voice_download_is_thrown_away(self):
+        import httpx2
+        voice = jarvis.NaturalVoice(self.dir)
+        bad = httpx2.Client(transport=httpx2.MockTransport(lambda r: httpx2.Response(200, content=b"junk")))
+        with mock.patch.object(httpx2, "stream", bad.stream), self.assertRaises(jarvis.ToolError):
+            voice.download("voices-v1.0.bin", voice.FILES["voices-v1.0.bin"])
+        self.assertEqual(list(self.dir.iterdir()), [])
 
     def test_phone_gets_a_link_and_the_computer_opens_nothing(self):
         host = self.phone_server()

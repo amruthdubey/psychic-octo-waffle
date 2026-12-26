@@ -10,6 +10,8 @@ or reads or writes a file, waits for your yes first.
 """
 
 import json
+import hashlib
+import io
 import os
 import platform
 import re
@@ -22,6 +24,7 @@ import tempfile
 import threading
 import time
 import uuid
+import wave
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -231,8 +234,74 @@ def write_file(path, content):
     return f"Saved {file}"
 
 
+class NaturalVoice:
+    """Kokoro, a natural-sounding voice model that runs on this computer.
+
+    Its ready-made voices are the raw material; the page adds each character's effects.
+    """
+    SOURCE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+    FILES = {
+        "kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+        "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+    }
+    # style: (model voice, speed, accent)
+    STYLES = {
+        "demon": ("am_onyx", 0.95, "en-us"),
+        "vecna": ("bm_lewis", 0.8, "en-gb"),
+        "butler": ("bm_george", 1.05, "en-gb"),
+    }
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.model = None
+        self.lock = threading.Lock()
+
+    def prepare(self):
+        """Download the model the first time, then load it. Without it, speech falls back."""
+        try:
+            from kokoro_onnx import Kokoro
+            self.folder.mkdir(parents=True, exist_ok=True)
+            for name, digest in self.FILES.items():
+                if not (self.folder / name).exists():
+                    self.download(name, digest)
+            paths = [str(self.folder / name) for name in self.FILES]
+            with self.lock:
+                self.model = Kokoro(*paths)
+        except Exception as e:
+            print(f"\nNatural voices are unavailable, so simpler ones will be used: {e}")
+
+    def download(self, name, digest):
+        import httpx2
+        part = self.folder / (name + ".part")
+        sha, done = hashlib.sha256(), 0
+        with httpx2.stream("GET", self.SOURCE + name, follow_redirects=True, timeout=60) as r, open(part, "wb") as f:
+            r.raise_for_status()
+            total = int(r.headers.get("Content-Length", 0))
+            for chunk in r.iter_bytes(1 << 20):
+                f.write(chunk)
+                sha.update(chunk)
+                done += len(chunk)
+                print(f"\rGetting natural voices (first time only): {name} {done >> 20} of {total >> 20} MB",
+                      end="", flush=True)
+        print()
+        if sha.hexdigest() != digest:
+            part.unlink()
+            raise ToolError(f"{name} did not download correctly. Restart Jarvis to try again.")
+        part.replace(self.folder / name)
+
+    def wav(self, text, style):
+        voice, speed, accent = self.STYLES[style]
+        with self.lock:
+            samples, rate = self.model.create(text, voice=voice, speed=speed, lang=accent)
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, rate, 0, "NONE", ""))
+            w.writeframes((samples.clip(-1, 1) * 32767).astype("<i2").tobytes())
+        return out.getvalue()
+
+
 def speech_wav(text, wpm=150):
-    """Speak text into a WAV file with the computer's own voice; the page adds the effects."""
+    """The computer's own, more robotic voice, for when the natural one is missing."""
     with tempfile.TemporaryDirectory() as folder:
         out = str(Path(folder, "speech.wav"))
         env = None
@@ -548,7 +617,7 @@ def explain(e):
 
 # ---------------------------------------------------------------- local web server
 
-def make_server(assistant, token, port=PORT, phone_host=None):
+def make_server(assistant, token, port=PORT, phone_host=None, natural=None):
     page = Path(__file__).with_name("ui.html")
 
     class Handler(BaseHTTPRequestHandler):
@@ -594,14 +663,20 @@ def make_server(assistant, token, port=PORT, phone_host=None):
                     return self.reply(400)
                 return self.ask(data["text"].strip(), character)
             if self.path == "/speech" and isinstance(data.get("text"), str):
-                wpm = data.get("wpm", 150)
-                if type(wpm) is not int or not 80 <= wpm <= 300:
+                style, text = data.get("style"), data["text"][:2000]
+                if style not in NaturalVoice.STYLES:
                     return self.reply(400)
                 try:
-                    return self.reply(200, speech_wav(data["text"][:2000], wpm), "audio/wav")
-                except (ToolError, OSError, subprocess.SubprocessError) as e:
-                    print(f"Deep voice unavailable: {e}")
+                    if natural and natural.model:
+                        sound = natural.wav(text, style)
+                    elif style == "butler":
+                        return self.reply(501)  # the browser's own voice is better than ours
+                    else:
+                        sound = speech_wav(text)
+                except Exception as e:
+                    print(f"Could not make speech: {e}")
                     return self.reply(501)
+                return self.reply(200, sound, "audio/wav")
             if self.path == "/approve":
                 slot = assistant.pending.get(data.get("id"))
                 if slot:
@@ -708,10 +783,12 @@ def main():
     exe, host = find_tailscale() if phone else (None, None)
     token = phone_token() if phone else secrets.token_urlsafe(24)
     assistant = Assistant(anthropic.Anthropic(), Memory(DATA / "memory.json"))
+    natural = NaturalVoice(DATA / "voices")
     try:
-        server = make_server(assistant, token, phone_host=host)
+        server = make_server(assistant, token, phone_host=host, natural=natural)
     except OSError as e:
         raise SystemExit(f"Can't use port {PORT} ({e}). Is Jarvis already running?")
+    natural.prepare()
     url = f"http://localhost:{PORT}/#{token}"
     print(f"Jarvis is ready. If no page opened, visit this in Chrome, Edge or Safari:\n\n  {url}\n\n"
           "Press Ctrl+C here to quit.")

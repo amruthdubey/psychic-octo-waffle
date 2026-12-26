@@ -4,7 +4,7 @@ A voice assistant that runs on your own computer. You talk, it talks back, and i
 
 ## Set up
 
-1. Install [Python](https://www.python.org/downloads/) 3.10 or newer, and use Chrome, Edge or Safari.
+1. Install [Python](https://www.python.org/downloads/) 3.12 or 3.13 (the natural voices do not support 3.14 yet), and use Chrome, Edge or Safari.
 2. In a terminal, from this folder:
 
    ```
@@ -25,12 +25,14 @@ A voice assistant that runs on your own computer. You talk, it talks back, and i
    python jarvis.py
    ```
 
+The first start downloads the natural voices, about 350 MB. If that fails, simpler voices are used and it tries again next time.
+
 A page opens. Allow the microphone, tap the dial and speak. If your default browser is another one, copy the address from the terminal into Chrome, Edge or Safari.
 
 ## Use
 
 - **Tap the dial** (or press Space) to say one thing.
-- **Choose who you talk to:** Jarvis (calm, dry) or Ace (deep, powerful, commanding). Pick one from the menu, or just start with "Ace, ..." or "Jarvis, ...". Each keeps its own voice, chosen from the menu. The "Venom-style" and "Vecna-style" voices are effects made on your computer from its built-in speech; on Linux they need `espeak-ng`.
+- **Choose who you talk to:** Jarvis (calm, dry) or Ace (deep, powerful, commanding). Pick one from the menu, or just start with "Ace, ..." or "Jarvis, ...". Each keeps its own voice, chosen from the menu. "Venom-style", "Vecna-style" and "Natural British" are made on your computer by [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a free voice model, plus this project's own effects. They are inspired by the characters, not copies of the actors.
 - **Tick "Listen for ..."** for hands-free: "Ace, what's the weather?" After it answers you have eight seconds to follow up without the name.
 - **Interrupt** by tapping the dial or pressing Esc.
 - **Approve or decline** by voice or button. Running a command, reading a file and writing a file always ask first and show exactly what will happen.

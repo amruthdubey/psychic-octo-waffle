@@ -92,8 +92,7 @@ const post = (path, body = {}) => fetch(path, {
 
 /* ---- characters ---- */
 const CAST = {
-  Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', hello: 'At your service.', timer: 'Excuse me.',
-            like: [/UK English Male|Daniel|Ryan|George/, /./], lang: 'en-GB' },
+  Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', hello: 'At your service.', timer: 'Excuse me.' },
   Ace: { rate: .95, pitch: .5, saved: 'voice-ace', hello: 'I am Ace. Speak, and it will be done.', timer: 'It is time.',
          demon: true },
 };
@@ -134,11 +133,12 @@ function add(kind, text) {
 /* ---- speaking ---- */
 const synth = window.speechSynthesis;
 const DEMON = 'demon';
-// Voices made here from the computer's own speech. wpm: how fast it speaks;
-// rate: how far that is deepened; the rest are the strengths of each layer.
+// Voices made by jarvis.py. rate: how far the voice is deepened; the rest are
+// the strengths of each layer. One without a rate plays as it is.
 const EFFECTS = {
-  demon: { label: 'Venom-style', wpm: 150, rate: .94, low: 1.1, twin: .3, rasp: .3, echo: .06, hall: .5 },
-  vecna: { label: 'Vecna-style', wpm: 125, rate: .94, low: 1.2, twin: 0, rasp: .1, echo: .08, hall: 2.4 },
+  demon: { label: 'Venom-style', rate: .94, low: 1, twin: .3, rasp: .3, echo: .06, hall: .5 },
+  vecna: { label: 'Vecna-style', rate: .94, low: 1.1, twin: 0, rasp: .1, echo: .1, hall: 2.4 },
+  butler: { label: 'Natural British' },
 };
 let voices = [];
 function loadVoices() {
@@ -153,12 +153,11 @@ function loadVoices() {
 function voiceFor(name, list) {
   const c = CAST[name], saved = store.get(c.saved);
   if (EFFECTS[saved]) return saved;
-  if (c.demon && !saved) return DEMON;
-  let pick = list.find(v => v.name === saved);
-  if (pick || c.demon) return pick || DEMON;
-  const near = list.filter(v => v.lang.replace('_', '-') === c.lang);
-  for (const like of c.like) pick ||= near.find(v => like.test(v.name));
-  return pick || near[0] || list[0] || DEMON;
+  return list.find(v => v.name === saved) || (c.demon ? DEMON : 'butler');
+}
+function stock(list) {   // a deep browser voice, for when jarvis.py can't make one
+  const near = list.filter(v => v.lang.replace('_', '-') === 'en-GB');
+  return near.find(v => /UK English Male|Daniel|Ryan|George/.test(v.name)) || near[0] || list.find(v => v.lang.startsWith('en')) || null;
 }
 if (synth) synth.onvoiceschanged = loadVoices;
 become(who);
@@ -174,7 +173,7 @@ function say(text) {
   const line = { text, fx: EFFECTS[$('voice').value], voice: voices.find(v => v.name === $('voice').value),
                  rate: CAST[who].rate, pitch: CAST[who].pitch };
   line.over = new Promise(done => { line.finish = () => { const heard = live.delete(line); speaking = live.size; done(); if (heard && !speaking) spoken(); }; });
-  if (line.fx) line.sound = summon(text, line.fx).catch(() => null);  // prepared while earlier lines play
+  if (line.fx) line.sound = summon(text, $('voice').value).catch(() => null);  // prepared while earlier lines play
   live.add(line); speaking = live.size;
   micSync();
   queue = queue.then(() => play(line));
@@ -184,13 +183,14 @@ async function play(line) {
   if (!live.has(line)) return;     // hushed meanwhile
   if (sound) {
     if (audio.state === 'suspended') audio.resume();
-    line.source = demonise(audio, sound, line.fx);
+    line.source = line.fx.rate ? demonise(audio, sound, line.fx) : plain(audio, sound);
     line.source.onended = line.finish;
     line.source.start();
   } else if (synth) {
     const u = line.utterance = new SpeechSynthesisUtterance(line.text);
-    if (line.voice) { u.voice = line.voice; u.lang = line.voice.lang; }
-    u.rate = line.rate; u.pitch = line.fx ? .5 : line.pitch;
+    const v = line.voice || stock(voices);
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = line.rate; u.pitch = line.fx?.rate ? .5 : line.pitch;
     u.onboundary = () => { level = 1; };
     u.onend = u.onerror = () => { if (live.has(line)) line.finish(); };
     synth.speak(u);
@@ -201,10 +201,11 @@ async function play(line) {
 /* The deep voice: the computer speaks into a recording, and we make it huge. */
 let audio, meter;
 function speaker() { return audio ||= new AudioContext(); }
-async function summon(text, fx) {
-  const res = await post('/speech', { text, wpm: fx.wpm });
+async function summon(text, style) {
+  const res = await post('/speech', { text, style });
   if (!res.ok) throw new Error('no deep voice here');
-  return layer(speaker(), await speaker().decodeAudioData(await res.arrayBuffer()));
+  const clip = await speaker().decodeAudioData(await res.arrayBuffer());
+  return EFFECTS[style].rate ? layer(speaker(), clip) : clip;
 }
 function layer(ctx, clip) {
   // Channel 0 is the voice; channel 1 is the same words an octave lower,
@@ -218,6 +219,12 @@ function layer(ctx, clip) {
       low[at + i] += (dry[j] * (1 - f) + (dry[j + 1] || 0) * f) * (.5 - .5 * Math.cos(2 * Math.PI * i / grain));
     }
   return both;
+}
+function listenIn(ctx, node) { if (ctx === audio) { meter ||= ctx.createAnalyser(); node.connect(meter); } }
+function plain(ctx, clip) {
+  const source = ctx.createBufferSource();
+  source.buffer = clip; source.connect(ctx.destination); listenIn(ctx, source);
+  return source;
 }
 function demonise(ctx, both, fx) {
   // The words stay clean and bright on top; depth and growl sit underneath,
@@ -255,7 +262,7 @@ function demonise(ctx, both, fx) {
   wobble(34, 'sawtooth', .5, rasp.gain);
   growl.connect(filter('highpass', 180)).connect(filter('lowpass', 900)).connect(rasp).connect(node('Gain', n => { n.gain.value = fx.rasp; })).connect(press);
   press.connect(out).connect(ctx.destination);
-  if (ctx === audio) { meter ||= ctx.createAnalyser(); out.connect(meter); }
+  listenIn(ctx, out);
   return source;
 }
 function spoken() {
