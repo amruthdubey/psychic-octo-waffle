@@ -225,7 +225,8 @@ function layer(ctx, clip) {
 function listenIn(ctx, node) { if (ctx === audio) { meter ||= ctx.createAnalyser(); node.connect(meter); } }
 function plain(ctx, clip) {
   const source = ctx.createBufferSource();
-  const loud = ctx.createGain(); loud.gain.value = 1.5;   // level with the deep voices
+  const loud = ctx.createGain(); const peak = clip.getChannelData(0).reduce((m, x) => Math.max(m, Math.abs(x)), .1);
+  loud.gain.value = .8 / peak;   // level with the deep voices, never distorted
   source.buffer = clip; source.connect(loud).connect(ctx.destination); listenIn(ctx, loud);
   return source;
 }
