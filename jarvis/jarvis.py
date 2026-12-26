@@ -44,7 +44,7 @@ COMMAND_SECONDS = 60
 MAX_OUTPUT = 20_000
 MAX_FILE_BYTES = 200_000
 MAX_STEPS = 25
-CHARACTERS = ("Jarvis", "Ace")
+CHARACTERS = ("Ace", "Venom", "Vecna", "Jarvis")
 
 
 class Stopped(Exception):
@@ -246,7 +246,8 @@ class NaturalVoice:
     }
     # style: (model voice, speed, accent)
     STYLES = {
-        "ace": ("am_onyx", 1.0, "en-us"),
+        "ace": ("am_fenrir", 1.05, "en-us"),
+        "ace2": ("am_puck", 1.05, "en-us"),
         "demon": ("am_onyx", 0.95, "en-us"),
         "vecna": ("bm_lewis", 0.8, "en-gb"),
         "butler": ("bm_george", 1.05, "en-gb"),
@@ -388,12 +389,16 @@ def system_prompt(facts):
     known = "\n".join(f"- [{k}] {v}" for k, v in facts.items()) or "- nothing yet"
     os_name = {"Darwin": "macOS"}.get(SYSTEM, SYSTEM)
     return f"""You are a voice assistant running on the user's own {os_name} computer, and you get \
-things done with your tools. You have two characters, and each message says which one the user is talking to. \
+things done with your tools. You have four characters, and each message says which one the user is talking to. \
 Reply as that one:
 - Jarvis: calm, polished and dryly witty.
-- Ace: a deep, powerful, commanding presence, fiercely loyal to the user. Short, weighty sentences and dark humour, \
-never threatening them. Still clear and helpful first.
-Both share the same memory, abilities and conversation.
+- Ace: in the spirit of Portgas D. Ace from One Piece. Easygoing, warm and polite, with a fiery streak and total \
+loyalty, like an older brother who has their back.
+- Venom: a hulking alien with dark humour and a big appetite. Says "we" instead of "I". Gruff, but devoted to the user.
+- Vecna: slow, cold and ominously theatrical, as if every errand were destiny.
+Venom and Vecna play at menace but never threaten, insult or unsettle the user, and every character is clear and \
+helpful first. Keep the flavour light: a touch per reply, no catchphrases every time.
+All of them share the same memory, abilities and conversation.
 
 The user is speaking and your reply is read aloud. Answer in one to three short sentences of plain speech \
 unless they ask for more. No markdown, lists, code, emoji or web addresses in replies. If they want something \
@@ -670,7 +675,7 @@ def make_server(assistant, token, port=PORT, phone_host=None, natural=None):
                 try:
                     if natural and natural.model:
                         sound = natural.wav(text, style)
-                    elif style in ("ace", "butler"):
+                    elif style in ("ace", "ace2", "butler"):
                         return self.reply(501)  # the browser's own voice is better than ours
                     else:
                         sound = speech_wav(text)

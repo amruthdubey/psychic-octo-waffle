@@ -32,7 +32,7 @@ A page opens. Allow the microphone, tap the dial and speak. If your default brow
 ## Use
 
 - **Tap the dial** (or press Space) to say one thing.
-- **Choose who you talk to:** Jarvis (calm, dry) or Ace (deep, powerful, commanding). Pick one from the menu, or just start with "Ace, ..." or "Jarvis, ...". Each keeps its own voice, chosen from the menu. "Ace natural", "Venom-style", "Vecna-style" and "Natural British" are made on your computer by [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a free voice model, plus this project's own effects. They are inspired by the characters, not copies of the actors.
+- **Choose who you talk to:** Ace (warm, fiery, loyal), Venom (gruff, dark humour), Vecna (slow, cold) or Jarvis (calm, dry). Pick one from the menu, or just start with their name: "Ace, ...". Each keeps its own voice, chosen from the menu. "Ace", "Venom-style", "Vecna-style" and "Natural British" are made on your computer by [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a free voice model, plus this project's own effects. They are inspired by the characters, not copies of the actors.
 - **Tick "Listen for ..."** for hands-free: "Ace, what's the weather?" After it answers you have eight seconds to follow up without the name.
 - **Interrupt** by tapping the dial or pressing Esc.
 - **Approve or decline** by voice or button. Running a command, reading a file and writing a file always ask first and show exactly what will happen.

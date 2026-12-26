@@ -68,7 +68,7 @@
   <div class="options">
     <label><input type="checkbox" id="hands"> <span>Listen for “<span id="wakeName"></span>”</span></label>
     <label><input type="checkbox" id="aloud" checked> Speak replies</label>
-    <select id="who" aria-label="Character"><option>Ace</option><option>Jarvis</option></select>
+    <select id="who" aria-label="Character"><option>Ace</option><option>Venom</option><option>Vecna</option><option>Jarvis</option></select>
     <select id="voice" aria-label="Voice"></select>
   </div>
 </section>
@@ -92,9 +92,10 @@ const post = (path, body = {}) => fetch(path, {
 
 /* ---- characters ---- */
 const CAST = {
-  Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', hello: 'At your service.', timer: 'Excuse me.' },
-  Ace: { rate: .95, pitch: .5, saved: 'voice-ace', hello: 'I am Ace. Speak, and it will be done.', timer: 'It is time.',
-         demon: true },
+  Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', voice: 'butler', hello: 'At your service.', timer: 'Excuse me.' },
+  Ace: { rate: 1.08, pitch: 1, saved: 'voice-fire', voice: 'ace', hello: 'Hey, I’m Ace. What do you need?', timer: 'Hey, heads up!' },
+  Venom: { rate: .95, pitch: .5, saved: 'voice-venom', voice: 'demon', hello: 'We are Venom. What do we do first?', timer: 'It is time.' },
+  Vecna: { rate: .85, pitch: .5, saved: 'voice-vecna', voice: 'vecna', hello: 'I am Vecna. Speak.', timer: 'Your time has come.' },
 };
 let who = CAST[store.get('who')] ? store.get('who') : 'Jarvis';
 function become(name) {
@@ -132,11 +133,11 @@ function add(kind, text) {
 
 /* ---- speaking ---- */
 const synth = window.speechSynthesis;
-const DEMON = 'demon';
 // Voices made by jarvis.py. rate: how far the voice is deepened; the rest are
 // the strengths of each layer. One without a rate plays as it is.
 const EFFECTS = {
-  ace: { label: 'Ace natural' },
+  ace: { label: 'Ace' },
+  ace2: { label: 'Ace, brighter' },
   demon: { label: 'Venom-style', rate: .93, low: 1.5, twin: .15, rasp: .55, echo: 0 },
   vecna: { label: 'Vecna-style', rate: .94, low: 1.1, twin: 0, rasp: .1, echo: .1, hall: 2.4 },
   butler: { label: 'Natural British' },
@@ -154,7 +155,7 @@ function loadVoices() {
 function voiceFor(name, list) {
   const c = CAST[name], saved = store.get(c.saved);
   if (EFFECTS[saved]) return saved;
-  return list.find(v => v.name === saved) || (c.demon ? DEMON : 'butler');
+  return list.find(v => v.name === saved) || c.voice;
 }
 function stock(list) {   // a deep browser voice, for when jarvis.py can't make one
   const near = list.filter(v => v.lang.replace('_', '-') === 'en-GB');
@@ -224,7 +225,8 @@ function layer(ctx, clip) {
 function listenIn(ctx, node) { if (ctx === audio) { meter ||= ctx.createAnalyser(); node.connect(meter); } }
 function plain(ctx, clip) {
   const source = ctx.createBufferSource();
-  source.buffer = clip; source.connect(ctx.destination); listenIn(ctx, source);
+  const loud = ctx.createGain(); loud.gain.value = 1.5;   // level with the deep voices
+  source.buffer = clip; source.connect(loud).connect(ctx.destination); listenIn(ctx, loud);
   return source;
 }
 function demonise(ctx, both, fx) {
@@ -323,8 +325,8 @@ function listen() {
   try { r.start(); } catch { rec = null; }
 }
 
-// "Ace" is an ordinary word, so it only counts at the start or after "hey".
-const WAKE = /(?:\b(?:hey|ok|okay)[, ]+|^)(?<ace>ace)\b[,.!?]*\s*|\b(?:(?:hey|ok|okay)[, ]+)?(?:jarvis|jervis)\b[,.!?]*\s*/i;
+// "Ace" and "venom" are ordinary words, so they only count at the start or after "hey".
+const WAKE = /(?:\b(?:hey|ok|okay)[, ]+|^)(?<word>ace|venom)\b[,.!?]*\s*|\b(?:(?:hey|ok|okay)[, ]+)?(?<name>jarvis|jervis|vecna|veckna|vekna|wecna)\b[,.!?]*\s*/i;
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|yes please|yes go ahead|yes do it|confirm|approved?)$/;
 const NO = /^(no|nope|don't|do not|no thanks|no don't|cancel|stop|never mind)$/;
 function hear(text) {
@@ -342,7 +344,10 @@ function hear(text) {
   if (busy) { if (woke && /^(stop|cancel|never mind|quiet)$/.test(plain)) interrupt(); return; }
   if (!manual && !woke && Date.now() >= followUntil) { $('heard').textContent = ''; return; }
   manual = false; followUntil = 0;
-  if (woke) become(woke.groups.ace ? 'Ace' : 'Jarvis');
+  if (woke) {
+    const { word, name } = woke.groups;
+    become(word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : /^j/i.test(name) ? 'Jarvis' : 'Vecna');
+  }
   if (!plain) { followUntil = Date.now() + 8000; say('Yes?'); return; }
   byVoice = true;
   ask(rest);
