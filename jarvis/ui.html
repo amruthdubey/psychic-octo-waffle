@@ -60,18 +60,19 @@
 </head>
 <body>
 <section class="stage" aria-label="Voice">
-  <button id="orb" type="button" aria-label="Talk to Jarvis, or stop">
+  <button id="orb" type="button" aria-label="Talk, or stop">
     <canvas aria-hidden="true"></canvas><span id="state" aria-live="polite">Tap to talk</span>
   </button>
   <p id="heard"></p>
   <div class="options">
-    <label><input type="checkbox" id="hands"> Listen for “Jarvis”</label>
+    <label><input type="checkbox" id="hands"> Listen for “<span id="wakeName"></span>”</label>
     <label><input type="checkbox" id="aloud" checked> Speak replies</label>
+    <select id="who" aria-label="Character"><option>Ace</option><option>Jarvis</option></select>
     <select id="voice" aria-label="Voice"></select>
   </div>
 </section>
 <section class="talk" aria-label="Conversation">
-  <header><h1>Jarvis</h1><button class="quiet" id="fresh" type="button">New conversation</button></header>
+  <header><h1 id="name"></h1><button class="quiet" id="fresh" type="button">New conversation</button></header>
   <div id="log"></div>
   <form id="typed"><input id="text" autocomplete="off" aria-label="Type a request" placeholder="Or type a request"><button class="quiet">Send</button></form>
 </section>
@@ -85,6 +86,20 @@ if (token) sessionStorage.token = token; else token = sessionStorage.token || ''
 history.replaceState(null, '', '/');
 const post = (path, body = {}) => fetch(path, {
   method: 'POST', headers: { 'X-Jarvis-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+/* ---- characters ---- */
+const CAST = {
+  Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', hello: 'At your service.', timer: 'Excuse me.',
+            like: [/UK English Male|Daniel|Ryan|George/, /./], lang: 'en-GB' },
+  Ace: { rate: 1.12, pitch: 1.05, saved: 'voice-ace', hello: 'Hey, Ace here. What are we doing?', timer: 'Heads up!',
+         like: [/Andrew|Guy|Aaron|Evan|Alex\b|Mark/, /Google US English|Samantha|Aria|Zira/], lang: 'en-US' },
+};
+let who = CAST[store.get('who')] ? store.get('who') : 'Jarvis';
+function become(name) {
+  who = name; store.set('who', name);
+  $('who').value = $('name').textContent = $('wakeName').textContent = document.title = name;
+  loadVoices();
+}
 
 /* ---- state ---- */
 let busy = false;          // a request is running
@@ -103,7 +118,7 @@ function state() {
   if (manual || Date.now() < followUntil) return 'listening';
   return $('hands').checked ? 'armed' : 'idle';
 }
-const LABELS = { speaking: 'Speaking', waiting: 'Yes or no?', thinking: 'Working', listening: 'Listening', armed: 'Say “Jarvis”', idle: 'Tap to talk' };
+const LABELS = { speaking: 'Speaking', waiting: 'Yes or no?', thinking: 'Working', listening: 'Listening', idle: 'Tap to talk' };
 
 /* ---- log ---- */
 function add(kind, text) {
@@ -122,14 +137,24 @@ function loadVoices() {
   const lang = (navigator.language || 'en').slice(0, 2);
   const mine = voices.filter(v => v.lang.startsWith(lang));
   const list = mine.length ? mine : voices;
-  const wanted = store.get('voice');
-  const pick = list.find(v => v.name === wanted) || list.find(v => /UK English Male|Daniel|Ryan|George/.test(v.name))
-    || list.find(v => v.lang === 'en-GB') || list[0];
+  const pick = voiceFor(who, list);
   $('voice').replaceChildren(...list.map(v => new Option(v.name, v.name, false, v === pick)));
   $('voice').hidden = !list.length;
 }
-if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; } else $('voice').hidden = true;
-$('voice').onchange = () => { store.set('voice', $('voice').value); hush(); say('At your service.'); };
+function voiceFor(name, list) {
+  const c = CAST[name], near = list.filter(v => v.lang.replace('_', '-') === c.lang);
+  let pick = list.find(v => v.name === store.get(c.saved));
+  for (const like of c.like) pick ||= near.find(v => like.test(v.name));
+  pick ||= near[0];
+  // Keep the two apart where the computer has more than one voice.
+  if (!pick && name === 'Ace') pick = list.find(v => v !== voiceFor('Jarvis', list));
+  return pick || list[0];
+}
+if (synth) synth.onvoiceschanged = loadVoices; else $('voice').hidden = true;
+become(who);
+const greeting = () => { hush(); say(CAST[who].hello); };
+$('voice').onchange = () => { store.set(CAST[who].saved, $('voice').value); greeting(); };
+$('who').onchange = () => { become($('who').value); greeting(); };
 
 const live = new Set();    // keeps utterances from being garbage collected mid-speech
 function say(text) {
@@ -138,7 +163,7 @@ function say(text) {
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voices.find(v => v.name === $('voice').value) || null;
   if (u.voice) u.lang = u.voice.lang;
-  u.rate = 1.05;
+  u.rate = CAST[who].rate; u.pitch = CAST[who].pitch;
   u.onboundary = () => { level = 1; };
   u.onend = u.onerror = () => { if (live.delete(u)) { speaking = live.size; if (!speaking) spoken(); } };
   live.add(u); speaking = live.size;
@@ -195,7 +220,8 @@ function listen() {
   try { r.start(); } catch { rec = null; }
 }
 
-const WAKE = /\b(?:(?:hey|ok|okay)[, ]+)?(?:jarvis|jervis)\b[,.!?]*\s*/i;
+// "Ace" is an ordinary word, so it only counts at the start or after "hey".
+const WAKE = /(?:\b(?:hey|ok|okay)[, ]+|^)(?<ace>ace)\b[,.!?]*\s*|\b(?:(?:hey|ok|okay)[, ]+)?(?:jarvis|jervis)\b[,.!?]*\s*/i;
 const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|yes please|yes go ahead|yes do it|confirm|approved?)$/;
 const NO = /^(no|nope|don't|do not|no thanks|no don't|cancel|stop|never mind)$/;
 function hear(text) {
@@ -213,6 +239,7 @@ function hear(text) {
   if (busy) { if (woke && /^(stop|cancel|never mind|quiet)$/.test(plain)) interrupt(); return; }
   if (!manual && !woke && Date.now() >= followUntil) { $('heard').textContent = ''; return; }
   manual = false; followUntil = 0;
+  if (woke) become(woke.groups.ace ? 'Ace' : 'Jarvis');
   if (!plain) { followUntil = Date.now() + 8000; say('Yes?'); return; }
   byVoice = true;
   ask(rest);
@@ -247,7 +274,7 @@ async function ask(text) {
     if (ev.type === 'approval_over' && approval?.id === ev.id) closeApproval('No answer');
   };
   try {
-    const res = await post('/ask', { text });
+    const res = await post('/ask', { text, character: who });
     if (res.status === 403) throw new Error('This page is out of date. Use the page Jarvis opened when it last started.');
     if (!res.ok) throw new Error('Jarvis is still busy with the last request. Try again in a moment.');
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -303,7 +330,7 @@ function closeApproval(result) {
 /* ---- timers: run in a worker so a background tab does not delay them ---- */
 const clock = new Worker(URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data.label),e.data.ms)'])));
 clock.onmessage = e => {
-  chime(); add('reply', `Timer: ${e.data}`); say(`Excuse me. ${e.data}`);
+  chime(); add('reply', `Timer: ${e.data}`); say(`${CAST[who].timer} ${e.data}`);
 };
 function startTimer(seconds, label) {
   clock.postMessage({ ms: seconds * 1000, label });
@@ -364,7 +391,7 @@ const COLORS = { speaking: '#ebe5d8', waiting: '#e8b058', thinking: '#e8b058', l
 function draw(ms) {
   const s = state(), t = still ? 0 : ms / 1000, size = canvas.clientWidth * devicePixelRatio;
   if (canvas.width !== Math.round(size)) canvas.width = canvas.height = Math.round(size);
-  const label = Recognition || s !== 'idle' ? LABELS[s] : 'Type to ask';
+  const label = s === 'armed' ? `Say “${who}”` : Recognition || s !== 'idle' ? LABELS[s] : 'Type to ask';
   if ($('state').textContent !== label) $('state').textContent = label;
   level *= .94;
   const c = canvas.width / 2, N = 120;

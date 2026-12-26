@@ -113,6 +113,16 @@ class JarvisTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in self.seen[1]["messages"]], ["user", "assistant", "user"])
         self.assertEqual(self.seen[0]["system"], self.seen[1]["system"])
 
+    def test_character_is_passed_on_without_changing_the_system_prompt(self):
+        self.replies += [([text("Hey!")],), ([text("Good evening.")],)]
+        for name in ("Ace", "Jarvis"):
+            self.post("/ask", {"text": "hi", "character": name}).read()
+        first, second = self.seen
+        self.assertIn("to Ace]", first["messages"][0]["content"])
+        self.assertIn("to Jarvis]", second["messages"][2]["content"])
+        self.assertEqual(first["system"], second["system"])
+        self.assertEqual(self.post("/ask", {"text": "hi", "character": "HAL"}).status, 400)
+
     def test_other_sites_are_locked_out(self):
         self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong").status, 403)
         self.assertEqual(self.post("/ask", {"text": "x"}, host="evil.example").status, 403)
