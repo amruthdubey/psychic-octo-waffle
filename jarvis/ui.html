@@ -136,7 +136,7 @@ const DEMON = 'demon';
 // Voices made by jarvis.py. rate: how far the voice is deepened; the rest are
 // the strengths of each layer. One without a rate plays as it is.
 const EFFECTS = {
-  demon: { label: 'Venom-style', rate: .94, low: 1, twin: .3, rasp: .3, echo: .06, hall: .5 },
+  demon: { label: 'Venom-style', rate: .94, low: 1.25, twin: .25, rasp: .4, echo: 0 },
   vecna: { label: 'Vecna-style', rate: .94, low: 1.1, twin: 0, rasp: .1, echo: .1, hall: 2.4 },
   butler: { label: 'Natural British' },
 };
@@ -235,18 +235,20 @@ function demonise(ctx, both, fx) {
   const split = ctx.createChannelSplitter(2);
   const words = node('Gain', n => { n.gain.value = 1; }), low = node('Gain', n => { n.gain.value = fx.low; });
   const growl = node('WaveShaper', n => { n.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2)); n.oversample = '2x'; });
-  const hall = node('Convolver', n => {
-    const size = Math.round(ctx.sampleRate * fx.hall), b = ctx.createBuffer(2, size, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 4; }
-    n.buffer = b;
-  });
-  const echo = node('Gain', n => { n.gain.value = fx.echo; });
   const press = node('DynamicsCompressor', n => { n.threshold.value = -18; n.ratio.value = 3; });
   const out = node('Gain', n => { n.gain.value = .75; });
   source.connect(split); split.connect(words, 0); split.connect(low, 1);
   words.connect(filter('lowshelf', 160, 4)).connect(filter('peaking', 2800, 5)).connect(filter('highshelf', 4500, 4)).connect(press);
   low.connect(growl).connect(filter('lowpass', 220)).connect(press);
-  words.connect(hall).connect(echo).connect(press);
+  if (fx.echo) {
+    const hall = node('Convolver', n => {
+      const size = Math.round(ctx.sampleRate * fx.hall), b = ctx.createBuffer(2, size, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 4; }
+      n.buffer = b;
+    });
+    const echo = node('Gain', n => { n.gain.value = fx.echo; });
+    words.connect(hall).connect(echo).connect(press);
+  }
 
   // A second creature speaking along: the same words a moment late and
   // wavering in pitch, plus a rasp that flutters under both.
@@ -255,8 +257,8 @@ function demonise(ctx, both, fx) {
     o.connect(node('Gain', n => { n.gain.value = depth; })).connect(target);
     o.start(); source.addEventListener('ended', () => o.stop());
   };
-  const late = node('Delay', n => { n.delayTime.value = .024; });
-  wobble(.7, 'sine', .004, late.delayTime);
+  const late = node('Delay', n => { n.delayTime.value = .009; });
+  wobble(.7, 'sine', .003, late.delayTime);
   words.connect(late).connect(filter('lowpass', 2400)).connect(node('Gain', n => { n.gain.value = fx.twin; })).connect(press);
   const rasp = node('Gain', n => { n.gain.value = .5; });
   wobble(34, 'sawtooth', .5, rasp.gain);
