@@ -249,7 +249,7 @@ def speech_wav(text):
             engine = shutil.which("espeak-ng") or shutil.which("espeak")
             if not engine:
                 raise ToolError("Install espeak-ng for the deep voice.")
-            cmd = [engine, "--stdin", "-w", out]
+            cmd = [engine, "-s", "150", "--stdin", "-w", out]
         subprocess.run(cmd, input=text.encode(), env=env, capture_output=True, timeout=30, check=True)
         return Path(out).read_bytes()
 
