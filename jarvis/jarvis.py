@@ -231,25 +231,27 @@ def write_file(path, content):
     return f"Saved {file}"
 
 
-def speech_wav(text):
+def speech_wav(text, wpm=150):
     """Speak text into a WAV file with the computer's own voice; the page adds the effects."""
     with tempfile.TemporaryDirectory() as folder:
         out = str(Path(folder, "speech.wav"))
         env = None
         if SYSTEM == "Darwin":
-            cmd = ["say", "-o", out, "--data-format=LEI16@22050", "-f", "-"]
+            cmd = ["say", "-r", str(wpm), "-o", out, "--data-format=LEI16@22050", "-f", "-"]
         elif SYSTEM == "Windows":
             env = {**os.environ, "JARVIS_TEXT": text, "JARVIS_WAV": out}
             cmd = ["powershell", "-NoProfile", "-Command",
                    "Add-Type -AssemblyName System.Speech; "
                    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-                   "$s.SelectVoiceByHints('Male'); $s.SetOutputToWaveFile($env:JARVIS_WAV); "
+                   "$s.SelectVoiceByHints('Male'); "
+                   f"$s.Rate = {max(-10, round((wpm - 180) / 15))}; "
+                   "$s.SetOutputToWaveFile($env:JARVIS_WAV); "
                    "$s.Speak($env:JARVIS_TEXT); $s.Dispose()"]
         else:
             engine = shutil.which("espeak-ng") or shutil.which("espeak")
             if not engine:
                 raise ToolError("Install espeak-ng for the deep voice.")
-            cmd = [engine, "-s", "150", "--stdin", "-w", out]
+            cmd = [engine, "-s", str(wpm), "--stdin", "-w", out]
         subprocess.run(cmd, input=text.encode(), env=env, capture_output=True, timeout=30, check=True)
         return Path(out).read_bytes()
 
@@ -592,8 +594,11 @@ def make_server(assistant, token, port=PORT, phone_host=None):
                     return self.reply(400)
                 return self.ask(data["text"].strip(), character)
             if self.path == "/speech" and isinstance(data.get("text"), str):
+                wpm = data.get("wpm", 150)
+                if type(wpm) is not int or not 80 <= wpm <= 300:
+                    return self.reply(400)
                 try:
-                    return self.reply(200, speech_wav(data["text"][:2000]), "audio/wav")
+                    return self.reply(200, speech_wav(data["text"][:2000], wpm), "audio/wav")
                 except (ToolError, OSError, subprocess.SubprocessError) as e:
                     print(f"Deep voice unavailable: {e}")
                     return self.reply(501)

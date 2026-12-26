@@ -30,7 +30,7 @@ A page opens. Allow the microphone, tap the dial and speak. If your default brow
 ## Use
 
 - **Tap the dial** (or press Space) to say one thing.
-- **Choose who you talk to:** Jarvis (calm, dry) or Ace (deep, powerful, commanding). Pick one from the menu, or just start with "Ace, ..." or "Jarvis, ...". Each keeps its own voice, chosen from the menu. Ace's "Venom-style" voice is made on your computer from its built-in speech; on Linux it needs `espeak-ng`.
+- **Choose who you talk to:** Jarvis (calm, dry) or Ace (deep, powerful, commanding). Pick one from the menu, or just start with "Ace, ..." or "Jarvis, ...". Each keeps its own voice, chosen from the menu. The "Venom-style" and "Vecna-style" voices are effects made on your computer from its built-in speech; on Linux they need `espeak-ng`.
 - **Tick "Listen for ..."** for hands-free: "Ace, what's the weather?" After it answers you have eight seconds to follow up without the name.
 - **Interrupt** by tapping the dial or pressing Esc.
 - **Approve or decline** by voice or button. Running a command, reading a file and writing a file always ask first and show exactly what will happen.

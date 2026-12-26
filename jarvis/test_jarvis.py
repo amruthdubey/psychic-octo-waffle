@@ -132,6 +132,7 @@ class JarvisTest(unittest.TestCase):
     def test_deep_voice_recording(self):
         reply = self.post("/speech", {"text": "I am Ace; $(touch oops)"})
         self.assertEqual((reply.status, reply.read(4)), (200, b"RIFF"))
+        self.assertEqual(self.post("/speech", {"text": "hi", "wpm": "1; oops"}).status, 400)
 
     def test_deep_voice_reports_a_missing_engine(self):
         with mock.patch.object(jarvis, "SYSTEM", "Linux"), mock.patch.object(jarvis.shutil, "which", return_value=None):

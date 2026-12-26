@@ -134,6 +134,12 @@ function add(kind, text) {
 /* ---- speaking ---- */
 const synth = window.speechSynthesis;
 const DEMON = 'demon';
+// Voices made here from the computer's own speech. wpm: how fast it speaks;
+// rate: how far that is deepened; the rest are the strengths of each layer.
+const EFFECTS = {
+  demon: { label: 'Venom-style', wpm: 150, rate: .94, low: 1.1, twin: .3, rasp: .3, echo: .06, hall: .5 },
+  vecna: { label: 'Vecna-style', wpm: 125, rate: .94, low: 1.2, twin: 0, rasp: .1, echo: .08, hall: 2.4 },
+};
 let voices = [];
 function loadVoices() {
   voices = synth ? synth.getVoices() : [];
@@ -141,12 +147,13 @@ function loadVoices() {
   const mine = voices.filter(v => v.lang.startsWith(lang));
   const list = mine.length ? mine : voices;
   const pick = voiceFor(who, list);
-  $('voice').replaceChildren(new Option('Venom-style', DEMON, false, pick === DEMON),
+  $('voice').replaceChildren(...Object.entries(EFFECTS).map(([k, fx]) => new Option(fx.label, k, false, pick === k)),
     ...list.map(v => new Option(v.name, v.name, false, v === pick)));
 }
 function voiceFor(name, list) {
   const c = CAST[name], saved = store.get(c.saved);
-  if (saved === DEMON || (c.demon && !saved)) return DEMON;
+  if (EFFECTS[saved]) return saved;
+  if (c.demon && !saved) return DEMON;
   let pick = list.find(v => v.name === saved);
   if (pick || c.demon) return pick || DEMON;
   const near = list.filter(v => v.lang.replace('_', '-') === c.lang);
@@ -164,10 +171,10 @@ let queue = Promise.resolve();
 function say(text) {
   text = text.replace(/[*_`#]/g, '').trim();
   if (!$('aloud').checked || !/[\p{L}\p{N}]/u.test(text)) return;
-  const line = { text, demon: $('voice').value === DEMON, voice: voices.find(v => v.name === $('voice').value),
+  const line = { text, fx: EFFECTS[$('voice').value], voice: voices.find(v => v.name === $('voice').value),
                  rate: CAST[who].rate, pitch: CAST[who].pitch };
   line.over = new Promise(done => { line.finish = () => { const heard = live.delete(line); speaking = live.size; done(); if (heard && !speaking) spoken(); }; });
-  if (line.demon) line.sound = summon(text).catch(() => null);  // prepared while earlier lines play
+  if (line.fx) line.sound = summon(text, line.fx).catch(() => null);  // prepared while earlier lines play
   live.add(line); speaking = live.size;
   micSync();
   queue = queue.then(() => play(line));
@@ -177,13 +184,13 @@ async function play(line) {
   if (!live.has(line)) return;     // hushed meanwhile
   if (sound) {
     if (audio.state === 'suspended') audio.resume();
-    line.source = demonise(audio, sound);
+    line.source = demonise(audio, sound, line.fx);
     line.source.onended = line.finish;
     line.source.start();
   } else if (synth) {
     const u = line.utterance = new SpeechSynthesisUtterance(line.text);
     if (line.voice) { u.voice = line.voice; u.lang = line.voice.lang; }
-    u.rate = line.rate; u.pitch = line.demon ? .5 : line.pitch;
+    u.rate = line.rate; u.pitch = line.fx ? .5 : line.pitch;
     u.onboundary = () => { level = 1; };
     u.onend = u.onerror = () => { if (live.has(line)) line.finish(); };
     synth.speak(u);
@@ -194,8 +201,8 @@ async function play(line) {
 /* The deep voice: the computer speaks into a recording, and we make it huge. */
 let audio, meter;
 function speaker() { return audio ||= new AudioContext(); }
-async function summon(text) {
-  const res = await post('/speech', { text });
+async function summon(text, fx) {
+  const res = await post('/speech', { text, wpm: fx.wpm });
   if (!res.ok) throw new Error('no deep voice here');
   return layer(speaker(), await speaker().decodeAudioData(await res.arrayBuffer()));
 }
@@ -212,21 +219,21 @@ function layer(ctx, clip) {
     }
   return both;
 }
-function demonise(ctx, both) {
+function demonise(ctx, both, fx) {
   // The words stay clean and bright on top; depth and growl sit underneath,
   // filtered so they cannot smear the consonants.
   const node = (type, set) => { const n = ctx['create' + type](); set(n); return n; };
   const filter = (type, hz, gain = 0) => node('BiquadFilter', n => { n.type = type; n.frequency.value = hz; n.gain.value = gain; });
-  const source = node('BufferSource', n => { n.buffer = both; n.playbackRate.value = .9; });
+  const source = node('BufferSource', n => { n.buffer = both; n.playbackRate.value = fx.rate; });
   const split = ctx.createChannelSplitter(2);
-  const words = node('Gain', n => { n.gain.value = 1; }), low = node('Gain', n => { n.gain.value = .8; });
+  const words = node('Gain', n => { n.gain.value = 1; }), low = node('Gain', n => { n.gain.value = fx.low; });
   const growl = node('WaveShaper', n => { n.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2)); n.oversample = '2x'; });
   const hall = node('Convolver', n => {
-    const size = Math.round(ctx.sampleRate * .5), b = ctx.createBuffer(2, size, ctx.sampleRate);
+    const size = Math.round(ctx.sampleRate * fx.hall), b = ctx.createBuffer(2, size, ctx.sampleRate);
     for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 4; }
     n.buffer = b;
   });
-  const echo = node('Gain', n => { n.gain.value = .06; });
+  const echo = node('Gain', n => { n.gain.value = fx.echo; });
   const press = node('DynamicsCompressor', n => { n.threshold.value = -18; n.ratio.value = 3; });
   const out = node('Gain', n => { n.gain.value = .75; });
   source.connect(split); split.connect(words, 0); split.connect(low, 1);
@@ -243,10 +250,10 @@ function demonise(ctx, both) {
   };
   const late = node('Delay', n => { n.delayTime.value = .024; });
   wobble(.7, 'sine', .004, late.delayTime);
-  words.connect(late).connect(filter('lowpass', 2400)).connect(node('Gain', n => { n.gain.value = .3; })).connect(press);
+  words.connect(late).connect(filter('lowpass', 2400)).connect(node('Gain', n => { n.gain.value = fx.twin; })).connect(press);
   const rasp = node('Gain', n => { n.gain.value = .5; });
   wobble(34, 'sawtooth', .5, rasp.gain);
-  growl.connect(filter('highpass', 180)).connect(filter('lowpass', 900)).connect(rasp).connect(node('Gain', n => { n.gain.value = .45; })).connect(press);
+  growl.connect(filter('highpass', 180)).connect(filter('lowpass', 900)).connect(rasp).connect(node('Gain', n => { n.gain.value = fx.rasp; })).connect(press);
   press.connect(out).connect(ctx.destination);
   if (ctx === audio) { meter ||= ctx.createAnalyser(); out.connect(meter); }
   return source;
