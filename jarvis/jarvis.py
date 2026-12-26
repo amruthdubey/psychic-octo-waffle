@@ -16,6 +16,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -222,6 +223,29 @@ def write_file(path, content):
     return f"Saved {file}"
 
 
+def speech_wav(text):
+    """Speak text into a WAV file with the computer's own voice; the page adds the effects."""
+    with tempfile.TemporaryDirectory() as folder:
+        out = str(Path(folder, "speech.wav"))
+        env = None
+        if SYSTEM == "Darwin":
+            cmd = ["say", "-o", out, "--data-format=LEI16@22050", "-f", "-"]
+        elif SYSTEM == "Windows":
+            env = {**os.environ, "JARVIS_TEXT": text, "JARVIS_WAV": out}
+            cmd = ["powershell", "-NoProfile", "-Command",
+                   "Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                   "$s.SelectVoiceByHints('Male'); $s.SetOutputToWaveFile($env:JARVIS_WAV); "
+                   "$s.Speak($env:JARVIS_TEXT); $s.Dispose()"]
+        else:
+            engine = shutil.which("espeak-ng") or shutil.which("espeak")
+            if not engine:
+                raise ToolError("Install espeak-ng for the deep voice.")
+            cmd = [engine, "--stdin", "-w", out]
+        subprocess.run(cmd, input=text.encode(), env=env, capture_output=True, timeout=30, check=True)
+        return Path(out).read_bytes()
+
+
 def tool(name, description, /, **props):
     return {
         "name": name,
@@ -287,7 +311,8 @@ def system_prompt(facts):
 things done with your tools. You have two characters, and each message says which one the user is talking to. \
 Reply as that one:
 - Jarvis: calm, polished and dryly witty.
-- Ace: warm, upbeat and confident, like a sharp friend who has your back. Casual words, no corny slang.
+- Ace: a deep, powerful, commanding presence, fiercely loyal to the user. Short, weighty sentences and dark humour, \
+never threatening them. Still clear and helpful first.
 Both share the same memory, abilities and conversation.
 
 The user is speaking and your reply is read aloud. Answer in one to three short sentences of plain speech \
@@ -547,6 +572,12 @@ def make_server(assistant, token, port=PORT):
                 if character not in CHARACTERS:
                     return self.reply(400)
                 return self.ask(data["text"].strip(), character)
+            if self.path == "/speech" and isinstance(data.get("text"), str):
+                try:
+                    return self.reply(200, speech_wav(data["text"][:2000]), "audio/wav")
+                except (ToolError, OSError, subprocess.SubprocessError) as e:
+                    print(f"Deep voice unavailable: {e}")
+                    return self.reply(501)
             if self.path == "/approve":
                 slot = assistant.pending.get(data.get("id"))
                 if slot:

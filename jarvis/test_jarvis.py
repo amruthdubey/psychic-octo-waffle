@@ -5,6 +5,7 @@
 
 import http.client
 import json
+import shutil
 import tempfile
 import threading
 import time
@@ -122,6 +123,15 @@ class JarvisTest(unittest.TestCase):
         self.assertIn("to Jarvis]", second["messages"][2]["content"])
         self.assertEqual(first["system"], second["system"])
         self.assertEqual(self.post("/ask", {"text": "hi", "character": "HAL"}).status, 400)
+
+    @unittest.skipUnless(jarvis.SYSTEM == "Darwin" or shutil.which("espeak-ng"), "no speech engine")
+    def test_deep_voice_recording(self):
+        reply = self.post("/speech", {"text": "I am Ace; $(touch oops)"})
+        self.assertEqual((reply.status, reply.read(4)), (200, b"RIFF"))
+
+    def test_deep_voice_reports_a_missing_engine(self):
+        with mock.patch.object(jarvis, "SYSTEM", "Linux"), mock.patch.object(jarvis.shutil, "which", return_value=None):
+            self.assertEqual(self.post("/speech", {"text": "hi"}).status, 501)
 
     def test_other_sites_are_locked_out(self):
         self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong").status, 403)

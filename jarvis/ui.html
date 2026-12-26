@@ -91,8 +91,8 @@ const post = (path, body = {}) => fetch(path, {
 const CAST = {
   Jarvis: { rate: 1.02, pitch: .9, saved: 'voice', hello: 'At your service.', timer: 'Excuse me.',
             like: [/UK English Male|Daniel|Ryan|George/, /./], lang: 'en-GB' },
-  Ace: { rate: 1.12, pitch: 1.05, saved: 'voice-ace', hello: 'Hey, Ace here. What are we doing?', timer: 'Heads up!',
-         like: [/Andrew|Guy|Aaron|Evan|Alex\b|Mark/, /Google US English|Samantha|Aria|Zira/], lang: 'en-US' },
+  Ace: { rate: .95, pitch: .5, saved: 'voice-ace', hello: 'I am Ace. Speak, and it will be done.', timer: 'It is time.',
+         demon: true },
 };
 let who = CAST[store.get('who')] ? store.get('who') : 'Jarvis';
 function become(name) {
@@ -130,51 +130,118 @@ function add(kind, text) {
 
 /* ---- speaking ---- */
 const synth = window.speechSynthesis;
+const DEMON = 'demon';
 let voices = [];
 function loadVoices() {
-  if (!synth) return;
-  voices = synth.getVoices();
+  voices = synth ? synth.getVoices() : [];
   const lang = (navigator.language || 'en').slice(0, 2);
   const mine = voices.filter(v => v.lang.startsWith(lang));
   const list = mine.length ? mine : voices;
   const pick = voiceFor(who, list);
-  $('voice').replaceChildren(...list.map(v => new Option(v.name, v.name, false, v === pick)));
-  $('voice').hidden = !list.length;
+  $('voice').replaceChildren(new Option('Deep demon', DEMON, false, pick === DEMON),
+    ...list.map(v => new Option(v.name, v.name, false, v === pick)));
 }
 function voiceFor(name, list) {
-  const c = CAST[name], near = list.filter(v => v.lang.replace('_', '-') === c.lang);
-  let pick = list.find(v => v.name === store.get(c.saved));
+  const c = CAST[name], saved = store.get(c.saved);
+  if (saved === DEMON || (c.demon && !saved)) return DEMON;
+  let pick = list.find(v => v.name === saved);
+  if (pick || c.demon) return pick || DEMON;
+  const near = list.filter(v => v.lang.replace('_', '-') === c.lang);
   for (const like of c.like) pick ||= near.find(v => like.test(v.name));
-  pick ||= near[0];
-  // Keep the two apart where the computer has more than one voice.
-  if (!pick && name === 'Ace') pick = list.find(v => v !== voiceFor('Jarvis', list));
-  return pick || list[0];
+  return pick || near[0] || list[0] || DEMON;
 }
-if (synth) synth.onvoiceschanged = loadVoices; else $('voice').hidden = true;
+if (synth) synth.onvoiceschanged = loadVoices;
 become(who);
 const greeting = () => { hush(); say(CAST[who].hello); };
 $('voice').onchange = () => { store.set(CAST[who].saved, $('voice').value); greeting(); };
 $('who').onchange = () => { become($('who').value); greeting(); };
 
-const live = new Set();    // keeps utterances from being garbage collected mid-speech
+const live = new Set();    // lines waiting or playing
+let queue = Promise.resolve();
 function say(text) {
   text = text.replace(/[*_`#]/g, '').trim();
-  if (!synth || !$('aloud').checked || !/[\p{L}\p{N}]/u.test(text)) return;
-  const u = new SpeechSynthesisUtterance(text);
-  u.voice = voices.find(v => v.name === $('voice').value) || null;
-  if (u.voice) u.lang = u.voice.lang;
-  u.rate = CAST[who].rate; u.pitch = CAST[who].pitch;
-  u.onboundary = () => { level = 1; };
-  u.onend = u.onerror = () => { if (live.delete(u)) { speaking = live.size; if (!speaking) spoken(); } };
-  live.add(u); speaking = live.size;
+  if (!$('aloud').checked || !/[\p{L}\p{N}]/u.test(text)) return;
+  const line = { text, demon: $('voice').value === DEMON, voice: voices.find(v => v.name === $('voice').value),
+                 rate: CAST[who].rate, pitch: CAST[who].pitch };
+  line.over = new Promise(done => { line.finish = () => { const heard = live.delete(line); speaking = live.size; done(); if (heard && !speaking) spoken(); }; });
+  if (line.demon) line.sound = summon(text).catch(() => null);  // prepared while earlier lines play
+  live.add(line); speaking = live.size;
   micSync();
-  synth.speak(u);
+  queue = queue.then(() => play(line));
+}
+async function play(line) {
+  const sound = await line.sound;
+  if (!live.has(line)) return;     // hushed meanwhile
+  if (sound) {
+    if (audio.state === 'suspended') audio.resume();
+    line.source = demonise(audio, sound);
+    line.source.onended = line.finish;
+    line.source.start();
+  } else if (synth) {
+    const u = line.utterance = new SpeechSynthesisUtterance(line.text);
+    if (line.voice) { u.voice = line.voice; u.lang = line.voice.lang; }
+    u.rate = line.rate; u.pitch = line.demon ? .1 : line.pitch;
+    u.onboundary = () => { level = 1; };
+    u.onend = u.onerror = () => { if (live.has(line)) line.finish(); };
+    synth.speak(u);
+  } else line.finish();
+  await line.over;
+}
+
+/* The deep voice: the computer speaks into a recording, and we make it huge. */
+let audio, meter;
+function speaker() { return audio ||= new AudioContext(); }
+async function summon(text) {
+  const res = await post('/speech', { text });
+  if (!res.ok) throw new Error('no deep voice here');
+  return layer(speaker(), await speaker().decodeAudioData(await res.arrayBuffer()));
+}
+function layer(ctx, clip) {
+  // Channel 0 is the voice; channel 1 is the same words an octave lower,
+  // made from short overlapping grains played at half speed.
+  const dry = clip.getChannelData(0), grain = Math.round(clip.sampleRate * .07), hop = grain >> 1;
+  const both = ctx.createBuffer(2, dry.length, clip.sampleRate), low = both.getChannelData(1);
+  both.copyToChannel(dry, 0);
+  for (let at = 0; at < dry.length; at += hop)
+    for (let i = 0; i < grain && at + i < dry.length; i++) {
+      const x = at + i / 2, j = Math.floor(x), f = x - j;
+      low[at + i] += (dry[j] * (1 - f) + (dry[j + 1] || 0) * f) * (.5 - .5 * Math.cos(2 * Math.PI * i / grain));
+    }
+  return both;
+}
+function demonise(ctx, both) {
+  const node = (type, set) => { const n = ctx['create' + type](); set(n); return n; };
+  const source = node('BufferSource', n => { n.buffer = both; n.playbackRate.value = .78; });
+  const split = ctx.createChannelSplitter(2);
+  const voice = node('Gain', n => { n.gain.value = .8; }), low = node('Gain', n => { n.gain.value = .9; });
+  const growl = node('WaveShaper', n => { n.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 2.2)); n.oversample = '2x'; });
+  const chest = node('BiquadFilter', n => { n.type = 'lowshelf'; n.frequency.value = 180; n.gain.value = 7; });
+  const bite = node('BiquadFilter', n => { n.type = 'peaking'; n.frequency.value = 2200; n.gain.value = 4; });
+  const hall = node('Convolver', n => {
+    const size = Math.round(ctx.sampleRate * 1.1), b = ctx.createBuffer(2, size, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 4; }
+    n.buffer = b;
+  });
+  const echo = node('Gain', n => { n.gain.value = .22; });
+  const press = node('DynamicsCompressor', n => { n.threshold.value = -20; n.ratio.value = 6; });
+  const out = node('Gain', n => { n.gain.value = .7; });
+  source.connect(split); split.connect(voice, 0); split.connect(low, 1);
+  voice.connect(growl); low.connect(growl); growl.connect(chest).connect(bite).connect(press);
+  bite.connect(hall).connect(echo).connect(press);
+  press.connect(out).connect(ctx.destination);
+  if (ctx === audio) { meter ||= ctx.createAnalyser(); out.connect(meter); }
+  return source;
 }
 function spoken() {
   if ($('hands').checked && !busy) followUntil = Date.now() + 8000;
   setTimeout(micSync, 250);  // let the room go quiet first
 }
-function hush() { live.clear(); speaking = 0; if (synth) synth.cancel(); }
+function hush() {
+  const lines = [...live];
+  live.clear(); speaking = 0;
+  if (synth) synth.cancel();
+  for (const l of lines) { if (l.source) { l.source.onended = null; l.source.stop(); } l.finish(); }
+}
 
 /* ---- listening ---- */
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -336,9 +403,8 @@ function startTimer(seconds, label) {
   clock.postMessage({ ms: seconds * 1000, label });
   add('action', `Timer set for ${new Date(Date.now() + seconds * 1000).toLocaleTimeString()}: ${label}`);
 }
-let audio;
 function chime() {
-  audio ||= new AudioContext();
+  speaker();
   [660, 880, 660].forEach((hz, i) => {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .22;
     o.frequency.value = hz; o.connect(g).connect(audio.destination);
@@ -394,6 +460,7 @@ function draw(ms) {
   const label = s === 'armed' ? `Say “${who}”` : Recognition || s !== 'idle' ? LABELS[s] : 'Type to ask';
   if ($('state').textContent !== label) $('state').textContent = label;
   level *= .94;
+  if (meter && speaking) { const d = new Uint8Array(256); meter.getByteTimeDomainData(d); level = Math.max(level, (Math.max(...d) - 128) / 100); }
   const c = canvas.width / 2, N = 120;
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.strokeStyle = COLORS[s]; g.lineWidth = Math.max(1.5, c * .012); g.lineCap = 'round';
