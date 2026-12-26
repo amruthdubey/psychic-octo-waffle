@@ -137,7 +137,8 @@ class JarvisTest(unittest.TestCase):
     def test_deep_voice_reports_a_missing_engine(self):
         with mock.patch.object(jarvis, "SYSTEM", "Linux"), mock.patch.object(jarvis.shutil, "which", return_value=None):
             self.assertEqual(self.post("/speech", {"text": "hi", "style": "demon"}).status, 501)
-        self.assertEqual(self.post("/speech", {"text": "hi", "style": "butler"}).status, 501)
+        for style in ("ace", "butler"):
+            self.assertEqual(self.post("/speech", {"text": "hi", "style": style}).status, 501)
 
     def test_damaged_voice_download_is_thrown_away(self):
         import httpx2

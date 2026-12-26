@@ -246,6 +246,7 @@ class NaturalVoice:
     }
     # style: (model voice, speed, accent)
     STYLES = {
+        "ace": ("am_onyx", 1.0, "en-us"),
         "demon": ("am_onyx", 0.95, "en-us"),
         "vecna": ("bm_lewis", 0.8, "en-gb"),
         "butler": ("bm_george", 1.05, "en-gb"),
@@ -669,7 +670,7 @@ def make_server(assistant, token, port=PORT, phone_host=None, natural=None):
                 try:
                     if natural and natural.model:
                         sound = natural.wav(text, style)
-                    elif style == "butler":
+                    elif style in ("ace", "butler"):
                         return self.reply(501)  # the browser's own voice is better than ours
                     else:
                         sound = speech_wav(text)
