@@ -246,7 +246,7 @@ class NaturalVoice:
     }
     # style: (model voice, speed, accent)
     STYLES = {
-        "ace": ("am_fenrir", 1.05, "en-us"),
+        "ace": ("am_onyx", 1.0, "en-us"),
         "ace2": ("am_puck", 1.05, "en-us"),
         "demon": ("am_onyx", 0.95, "en-us"),
         "vecna": ("bm_lewis", 0.8, "en-gb"),
