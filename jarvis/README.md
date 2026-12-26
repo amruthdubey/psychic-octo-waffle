@@ -37,12 +37,24 @@ A page opens. Allow the microphone, tap the dial and speak. If your default brow
 
 Timers live in the page, so keep it open.
 
+## Use it from your phone
+
+Your phone becomes a remote for the Jarvis on your computer, at home or away. The computer has to be on, awake and running Jarvis.
+
+1. Install the free [Tailscale](https://tailscale.com/download) app on the computer and the phone, and sign in to both with the same account. It is a private link between your own devices; nothing is put on the public internet.
+2. On the computer, run `python jarvis.py --phone`. The first time, Tailscale may print a link to turn on HTTPS; open it and approve.
+3. Scan the code with the phone's camera. Open it in Chrome on Android or Safari on iPhone, allow the microphone and tap the dial. Bookmark the page; the phone stays paired.
+
+On the phone, websites appear as a button to tap. Apps, files and commands still act on the computer. Tapping the dial works better than hands-free, and phones pause timers when the screen locks.
+
+Lost the phone? Remove it in Tailscale, delete `~/.jarvis/phone-token` and restart Jarvis. HTTPS puts the computer's Tailscale name, not its contents, in a public certificate log.
+
 ## Privacy
 
 - What you say, and any file or command output you approve, goes to the Claude API.
 - Chrome, Edge and Safari may send microphone audio to their maker's speech service. With "Listen for ..." ticked, that means everything the microphone hears while the page is open.
 - Remembered facts are kept in `~/.jarvis/memory.json`. Delete the file to clear them.
-- The program only accepts requests from this computer, and only from the page it opened.
+- The program only accepts requests from the page it opened on this computer and, with `--phone`, from a phone holding the code.
 - Say no to any command you don't understand: an approved command can do anything you can.
 
 ## Settings

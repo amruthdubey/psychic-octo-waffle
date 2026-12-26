@@ -77,6 +77,10 @@ class JarvisTest(unittest.TestCase):
         self.jarvis = jarvis.Assistant(client, jarvis.Memory(self.dir / "memory.json"))
         self.port = self.serve(jarvis.make_server(self.jarvis, "secret", 0))
 
+    def phone_server(self):
+        self.port = self.serve(jarvis.make_server(self.jarvis, "secret", 0, "pc.tail1.ts.net"))
+        return "pc.tail1.ts.net"
+
     def serve(self, server):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -132,6 +136,27 @@ class JarvisTest(unittest.TestCase):
     def test_deep_voice_reports_a_missing_engine(self):
         with mock.patch.object(jarvis, "SYSTEM", "Linux"), mock.patch.object(jarvis.shutil, "which", return_value=None):
             self.assertEqual(self.post("/speech", {"text": "hi"}).status, 501)
+
+    def test_phone_gets_a_link_and_the_computer_opens_nothing(self):
+        host = self.phone_server()
+        self.replies += [([call("open_website", url="https://example.com/a")],), ([text("Tap it.")],)]
+        with mock.patch.object(jarvis.webbrowser, "open") as opened:
+            events = [json.loads(e) for e in self.post("/ask", {"text": "open it"}, host=host)]
+        opened.assert_not_called()
+        self.assertIn({"type": "link", "url": "https://example.com/a", "text": "Open example.com"}, events)
+        self.assertIn("from their phone", self.seen[0]["messages"][0]["content"])
+
+    def test_phone_still_needs_the_code(self):
+        self.assertEqual(self.post("/ask", {"text": "x"}, host="pc.tail1.ts.net").status, 403)
+        host = self.phone_server()
+        self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong", host=host).status, 403)
+        self.assertEqual(self.post("/ask", {"text": "x"}, host="other.ts.net").status, 403)
+
+    def test_phone_token_lasts_and_is_private(self):
+        with mock.patch.object(jarvis, "DATA", self.dir / "data"):
+            token = jarvis.phone_token()
+            self.assertEqual(jarvis.phone_token(), token)
+            self.assertEqual((self.dir / "data/phone-token").stat().st_mode & 0o777, 0o600)
 
     def test_other_sites_are_locked_out(self):
         self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong").status, 403)

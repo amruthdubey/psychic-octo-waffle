@@ -41,6 +41,7 @@
   .action { color: var(--dim); font-size: .88rem; }
   .error { color: var(--red); }
   .hint { color: var(--dim); }
+  .link { align-self: flex-start; background: var(--mint); color: #0d211b; border-radius: 6px; padding: 9px 16px; font-weight: 600; text-decoration: none; }
   .ask { border: 1px solid var(--amber); border-radius: 8px; padding: 14px; }
   .ask pre { background: var(--ink); border-radius: 6px; padding: 10px; margin: 10px 0; max-height: 240px; overflow: auto;
              white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.5 ui-monospace, Consolas, monospace; }
@@ -81,8 +82,10 @@
 const $ = id => document.getElementById(id);
 const store = { get: k => { try { return localStorage[k]; } catch { } }, set: (k, v) => { try { localStorage[k] = v; } catch { } } };
 
+const phone = !['localhost', '127.0.0.1'].includes(location.hostname);
+const box = phone ? localStorage : sessionStorage;   // a phone stays paired
 let token = location.hash.slice(1);
-if (token) sessionStorage.token = token; else token = sessionStorage.token || '';
+if (token) box.token = token; else token = box.token || '';
 history.replaceState(null, '', '/');
 const post = (path, body = {}) => fetch(path, {
   method: 'POST', headers: { 'X-Jarvis-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -258,7 +261,7 @@ function micSync() {
 function listen() {
   const r = rec = new Recognition();
   r.lang = navigator.language || 'en-US';
-  r.continuous = true; r.interimResults = true;
+  r.continuous = !phone; r.interimResults = true;
   r.onresult = e => {
     if (rec !== r) return;
     level = 1;
@@ -336,13 +339,18 @@ async function ask(text) {
     if (ev.type !== 'done') line = null;
     if (ev.type === 'action') add('action', ev.text);
     if (ev.type === 'error') { add('error', ev.text); say(ev.text); }
+    if (ev.type === 'link') {
+      const a = document.createElement('a');
+      a.className = 'link'; a.href = ev.url; a.textContent = ev.text; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      $('log').append(a); $('log').scrollTop = 1e9;
+    }
     if (ev.type === 'timer') startTimer(ev.seconds, ev.label);
     if (ev.type === 'approval') askApproval(ev);
     if (ev.type === 'approval_over' && approval?.id === ev.id) closeApproval('No answer');
   };
   try {
     const res = await post('/ask', { text, character: who });
-    if (res.status === 403) throw new Error('This page is out of date. Use the page Jarvis opened when it last started.');
+    if (res.status === 403) throw new Error(`This page is out of date. ${phone ? "Scan the code on your computer again." : "Use the page Jarvis opened when it last started."}`);
     if (!res.ok) throw new Error('Jarvis is still busy with the last request. Try again in a moment.');
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
@@ -354,7 +362,7 @@ async function ask(text) {
       for (const l of lines) if (l && mine === turn) handle(JSON.parse(l));
     }
   } catch (e) {
-    if (mine === turn) add('error', e instanceof TypeError ? 'Jarvis is not running. Start jarvis.py again.' : e.message);
+    if (mine === turn) add('error', e instanceof TypeError ? (phone ? 'I can’t reach your computer. Check that it is awake, Jarvis is running, and Tailscale is on.' : 'Jarvis is not running. Start jarvis.py again.') : e.message);
   }
   if (mine !== turn) return;
   if (approval) closeApproval('Cancelled');
@@ -412,6 +420,12 @@ function chime() {
     o.start(t); o.stop(t + .5);
   });
 }
+
+/* Phones only allow sound that was first started by a touch. */
+addEventListener('click', () => {
+  speaker().resume();
+  if (synth && !speaking) synth.speak(new SpeechSynthesisUtterance(''));
+}, { once: true, capture: true });
 
 /* ---- controls ---- */
 function tap() {
