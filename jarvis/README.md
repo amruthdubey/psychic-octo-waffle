@@ -2,30 +2,17 @@
 
 A voice assistant that runs on your own computer. You talk, it talks back, and it can open apps and websites, search the web, set timers, work with files, run commands and remember things about you. Claude does the thinking.
 
-## Set up
+## Start it
 
-1. Install [Python](https://www.python.org/downloads/) 3.12 or 3.13 (the natural voices do not support 3.14 yet), and use Chrome, Edge or Safari.
-2. In a terminal, from this folder:
+Double-click the file for your computer. The first start takes a few minutes: it installs [uv](https://docs.astral.sh/uv), which fetches Python and everything else, and downloads the natural voices (about 350 MB).
 
-   ```
-   pip install -r requirements.txt
-   ```
+- **Windows:** `Start Jarvis (Windows).bat`. If Windows warns you, choose More info, then Run anyway.
+- **Mac:** `Start Jarvis (Mac).command`. If macOS blocks it, open System Settings, Privacy & Security, and choose Open Anyway.
+- **Linux:** run `./start-jarvis-linux.sh`.
 
-3. Sign in to the Claude API. It is a separate, pay-as-you-go account from a claude.ai plan.
+It asks once for a Claude API key, which you create at https://platform.claude.com/keys/api-keys. The API is a separate, pay-as-you-go account from a claude.ai plan. The key is saved in `~/.jarvis/api-key`, readable only by you. If you use `ant auth login` or set `ANTHROPIC_API_KEY`, that is used instead.
 
-   ```
-   ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-   ```
-
-   To use a key instead, create one at https://platform.claude.com/keys/api-keys, then run `export ANTHROPIC_API_KEY=...` on macOS or Linux, or `$env:ANTHROPIC_API_KEY="..."` in PowerShell.
-
-4. Start it:
-
-   ```
-   python jarvis.py
-   ```
-
-The first start downloads the natural voices, about 350 MB. If that fails, simpler voices are used and it tries again next time.
+To start it by hand with your own Python 3.12 or 3.13: `pip install -r requirements.txt`, then `python jarvis.py`.
 
 A page opens. Allow the microphone, tap the dial and speak. If your default browser is another one, copy the address from the terminal into Chrome, Edge or Safari.
 
@@ -44,7 +31,7 @@ Timers live in the page, so keep it open.
 Your phone becomes a remote for the Jarvis on your computer, at home or away. The computer has to be on, awake and running Jarvis.
 
 1. Install the free [Tailscale](https://tailscale.com/download) app on the computer and the phone, and sign in to both with the same account. It is a private link between your own devices; nothing is put on the public internet.
-2. On the computer, run `python jarvis.py --phone`. The first time, Tailscale may print a link to turn on HTTPS; open it and approve.
+2. On the computer, double-click `Start Jarvis with phone` (or run `python jarvis.py --phone`). The first time, Tailscale may print a link to turn on HTTPS; open it and approve.
 3. Scan the code with the phone's camera. Open it in Chrome on Android or Safari on iPhone, allow the microphone and tap the dial. Bookmark the page; the phone stays paired.
 
 On the phone, websites appear as a button to tap. Apps, files and commands still act on the computer. Tapping the dial works better than hands-free, and phones pause timers when the screen locks.

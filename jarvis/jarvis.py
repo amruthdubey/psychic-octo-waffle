@@ -10,6 +10,7 @@ or reads or writes a file, waits for your yes first.
 """
 
 import json
+import getpass
 import hashlib
 import io
 import os
@@ -736,6 +737,55 @@ def make_server(assistant, token, port=PORT, phone_host=None, natural=None):
     return server
 
 
+# ---------------------------------------------------------------- signing in
+
+KEY_PAGE = "https://platform.claude.com/keys/api-keys"
+
+
+def sign_in():
+    """Return a working Claude client, asking for an API key the first time."""
+    saved = DATA / "api-key"
+    client = anthropic.Anthropic()
+    problem = sign_in_problem(client)
+    if problem and saved.exists():
+        client = anthropic.Anthropic(api_key=saved.read_text().strip())
+        problem = sign_in_problem(client)
+    if not problem or not sys.stdin.isatty():
+        return client
+    print("\nJarvis needs a Claude API key. It is pay-as-you-go, separate from a claude.ai plan.\n"
+          f"Your browser is opening {KEY_PAGE}\n"
+          "Create a key there, copy it, then paste it here and press Enter. It stays hidden as you paste.\n")
+    webbrowser.open(KEY_PAGE)
+    while True:
+        key = getpass.getpass("API key: ").strip()
+        if not key:
+            continue
+        client = anthropic.Anthropic(api_key=key)
+        if not sign_in_problem(client):
+            write_private(saved, key)
+            print(f"Thank you. The key is saved in {saved}, so you won't be asked again.\n")
+            return client
+        print("Claude did not accept that key. Copy it again and paste the whole thing.")
+
+
+def sign_in_problem(client):
+    """True if Claude rejects the sign-in. Being offline is not a sign-in problem."""
+    try:
+        client.models.list(limit=1)
+    except (anthropic.AuthenticationError, TypeError, UnicodeEncodeError):
+        return True  # TypeError: the SDK found no key or sign-in at all
+    except anthropic.APIError:
+        pass
+    return False
+
+
+def write_private(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+
+
 # ---------------------------------------------------------------- phone access
 
 def find_tailscale():
@@ -766,10 +816,7 @@ def phone_token():
         saved = ""
     if len(saved) < 32:
         saved = secrets.token_urlsafe(32)
-        DATA.mkdir(parents=True, exist_ok=True)
-        path.unlink(missing_ok=True)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
-            f.write(saved)
+        write_private(path, saved)
     return saved
 
 
@@ -788,7 +835,7 @@ def main():
     phone = "--phone" in sys.argv[1:]
     exe, host = find_tailscale() if phone else (None, None)
     token = phone_token() if phone else secrets.token_urlsafe(24)
-    assistant = Assistant(anthropic.Anthropic(), Memory(DATA / "memory.json"))
+    assistant = Assistant(sign_in(), Memory(DATA / "memory.json"))
     natural = NaturalVoice(DATA / "voices")
     try:
         server = make_server(assistant, token, phone_host=host, natural=natural)

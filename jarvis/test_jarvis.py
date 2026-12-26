@@ -163,6 +163,18 @@ class JarvisTest(unittest.TestCase):
         self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong", host=host).status, 403)
         self.assertEqual(self.post("/ask", {"text": "x"}, host="other.ts.net").status, 403)
 
+    def test_first_start_asks_for_a_key_until_one_works_then_remembers_it(self):
+        def problem(client):
+            return client.api_key != "good"
+        with mock.patch.object(jarvis, "DATA", self.dir), mock.patch.object(jarvis, "sign_in_problem", problem), \
+                mock.patch.object(jarvis.webbrowser, "open"), mock.patch.object(jarvis.sys, "stdin") as stdin, \
+                mock.patch.object(jarvis.getpass, "getpass", side_effect=["", "bad", "good"]) as asked:
+            stdin.isatty.return_value = True
+            self.assertEqual(jarvis.sign_in().api_key, "good")
+            self.assertEqual(jarvis.sign_in().api_key, "good")
+        self.assertEqual(asked.call_count, 3)
+        self.assertEqual((self.dir / "api-key").stat().st_mode & 0o777, 0o600)
+
     def test_phone_token_lasts_and_is_private(self):
         with mock.patch.object(jarvis, "DATA", self.dir / "data"):
             token = jarvis.phone_token()
