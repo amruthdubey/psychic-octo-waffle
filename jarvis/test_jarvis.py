@@ -1,0 +1,209 @@
+"""Runs the real server and SDK against a scripted stand-in for the Claude API.
+
+    python -m unittest test_jarvis
+"""
+
+import http.client
+import json
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+import anthropic
+
+import jarvis
+
+
+def text(t):
+    return {"type": "text", "text": t}
+
+
+def call(name, **args):
+    return {"type": "tool_use", "id": f"toolu_{name}", "name": name, "input": args}
+
+
+def fake_api(replies, seen):
+    class Api(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            blocks, *rest = replies.pop(0)
+            stop = "tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn"
+            stop = rest[0] if rest else stop
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+
+            def send(kind, **f):
+                self.wfile.write(f"event: {kind}\ndata: {json.dumps({'type': kind, **f})}\n\n".encode())
+                self.wfile.flush()
+
+            try:
+                send("message_start", message={
+                    "id": "msg_1", "type": "message", "role": "assistant", "model": "m", "content": [],
+                    "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}})
+                for i, b in enumerate(blocks):
+                    if b["type"] == "text":
+                        send("content_block_start", index=i, content_block={"type": "text", "text": ""})
+                        for word in b["text"].split(" "):
+                            send("content_block_delta", index=i, delta={"type": "text_delta", "text": word + " "})
+                            time.sleep(0.02)
+                    else:
+                        send("content_block_start", index=i, content_block={**b, "input": {}})
+                        send("content_block_delta", index=i,
+                             delta={"type": "input_json_delta", "partial_json": json.dumps(b["input"])})
+                    send("content_block_stop", index=i)
+                send("message_delta", delta={"stop_reason": stop, "stop_sequence": None}, usage={"output_tokens": 5})
+                send("message_stop")
+            except OSError:
+                pass
+
+    return ThreadingHTTPServer(("127.0.0.1", 0), Api)
+
+
+class JarvisTest(unittest.TestCase):
+    def setUp(self):
+        self.replies, self.seen = [], []
+        self.dir = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        api = self.serve(fake_api(self.replies, self.seen))
+        client = anthropic.Anthropic(api_key="test", base_url=f"http://127.0.0.1:{api}", max_retries=0)
+        self.jarvis = jarvis.Assistant(client, jarvis.Memory(self.dir / "memory.json"))
+        self.port = self.serve(jarvis.make_server(self.jarvis, "secret", 0))
+
+    def serve(self, server):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1]
+
+    def post(self, path, body=None, token="secret", host=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        self.addCleanup(conn.close)
+        conn.request("POST", path, json.dumps(body or {}),
+                     {"X-Jarvis-Token": token, "Host": host or f"localhost:{self.port}"})
+        return conn.getresponse()
+
+    def ask(self, words, on_event=lambda e: None):
+        events = []
+        for line in self.post("/ask", {"text": words}):
+            events.append(json.loads(line))
+            on_event(events[-1])
+        return events
+
+    def answer(self, yes):
+        def on_event(e):
+            if e["type"] == "approval":
+                self.post("/approve", {"id": e["id"], "yes": yes})
+        return on_event
+
+    def last_result(self):
+        return self.jarvis.messages[2]["content"][0]
+
+    def test_plain_answer_and_history(self):
+        self.replies += [([text("Hello there.")],), ([text("Still here.")],)]
+        events = self.ask("hi")
+        self.assertEqual("".join(e.get("text", "") for e in events).strip(), "Hello there.")
+        self.ask("and now?")
+        self.assertEqual([m["role"] for m in self.seen[1]["messages"]], ["user", "assistant", "user"])
+        self.assertEqual(self.seen[0]["system"], self.seen[1]["system"])
+
+    def test_other_sites_are_locked_out(self):
+        self.assertEqual(self.post("/ask", {"text": "x"}, token="wrong").status, 403)
+        self.assertEqual(self.post("/ask", {"text": "x"}, host="evil.example").status, 403)
+        self.assertEqual(self.seen, [])
+
+    def test_command_runs_only_after_yes(self):
+        marker = self.dir / "made"
+        script = [call("run_command", command=f"echo hi > '{marker}'; echo finished", reason="make a file")]
+        self.replies += [(script,), ([text("Declined.")],)]
+        self.ask("do it", self.answer(False))
+        self.assertFalse(marker.exists())
+        self.assertTrue(self.last_result()["is_error"])
+
+        self.jarvis.reset()
+        self.replies += [(script,), ([text("Done.")],)]
+        self.ask("do it", self.answer(True))
+        self.assertTrue(marker.exists())
+        self.assertIn("finished", self.last_result()["content"])
+
+    def test_write_file_shows_contents_first(self):
+        target = self.dir / "note.txt"
+        shown = []
+
+        def on_event(e):
+            if e["type"] == "approval":
+                shown.append((e["detail"], target.exists()))
+            self.answer(True)(e)
+
+        self.replies += [([call("write_file", path=str(target), content="milk")],), ([text("Saved.")],)]
+        self.ask("note milk", on_event)
+        self.assertEqual(shown, [(f"{target}\n\nmilk", False)])
+        self.assertEqual(target.read_text(), "milk")
+
+    def test_bad_tool_input_is_not_run(self):
+        self.replies += [([call("run_command", command="echo hi")],), ([text("Oops.")],)]
+        events = self.ask("go")
+        self.assertNotIn("approval", [e["type"] for e in events])
+        self.assertIn("INVALID_JSON", self.last_result()["content"])
+
+    def test_website_asks_once_private_data_was_seen(self):
+        with mock.patch.object(jarvis.webbrowser, "open", return_value=True) as opened:
+            page = [call("open_website", url="https://example.com/?q=1")]
+            self.replies += [(page,), ([text("Open.")],)]
+            self.assertNotIn("approval", [e["type"] for e in self.ask("open it")])
+            self.replies += [([call("list_folder", path=str(self.dir))],), (page,), ([text("No.")],)]
+            self.assertIn("approval", [e["type"] for e in self.ask("again", self.answer(False))])
+            self.assertEqual(opened.call_count, 1)
+
+    def test_stop_mid_answer_then_carry_on(self):
+        self.replies += [([text("word " * 200)],), ([text("Fine.")],)]
+        fired = []
+
+        def on_event(e):
+            if e["type"] == "text" and not fired:
+                fired.append(self.post("/stop").status)
+
+        events = self.ask("talk a lot", on_event)
+        self.assertLess(len(events), 100)
+        self.assertEqual(self.ask("ok")[-1]["type"], "done")
+        self.assertIn("[cut off]", self.seen[1]["messages"][1]["content"])
+
+    def test_stop_kills_a_running_command(self):
+        self.replies += [([call("run_command", command="sleep 30", reason="wait")],)]
+
+        def on_event(e):
+            self.answer(True)(e)
+            if e["type"] == "action":
+                self.post("/stop")
+
+        began = time.monotonic()
+        self.ask("wait", on_event)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIn("stopped by the user", self.last_result()["content"])
+
+    def test_refusal_leaves_no_trace_in_history(self):
+        self.replies += [([], "refusal")]
+        self.ask("something")
+        self.assertEqual(self.jarvis.messages, [])
+
+    def test_memory_survives_a_new_conversation(self):
+        self.replies += [([call("remember", fact="Likes tea")],), ([text("Noted.")],)]
+        self.ask("I like tea")
+        self.post("/reset").read()
+        self.assertIn("Likes tea", self.jarvis.system)
+        self.assertEqual(self.jarvis.messages, [])
+
+    def test_app_names_cannot_be_flags_or_paths(self):
+        for name in ("-a", "/bin/sh", "a;b", "a|b"):
+            with self.assertRaises(jarvis.ToolError):
+                jarvis.open_app(name)
+
+
+if __name__ == "__main__":
+    unittest.main()

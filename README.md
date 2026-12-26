@@ -40,3 +40,9 @@ Open `lantern-duel/index.html` in a browser.
 | `Space` | Dash |
 
 On phones, on-screen buttons appear automatically.
+
+---
+
+## Jarvis
+
+A separate project: a voice assistant that runs on your computer. See [`jarvis/README.md`](jarvis/README.md).

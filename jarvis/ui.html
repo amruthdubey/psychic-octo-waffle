@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<style>
+  :root {
+    --ink: #11161b; --panel: #182027; --line: #2b363f;
+    --bone: #ebe5d8; --dim: #97a3aa; --mint: #82d6bd; --amber: #e8b058; --red: #f0897a;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; background: var(--ink); color: var(--bone);
+         font: 16px/1.5 "Avenir Next", "Segoe UI Variable", "Segoe UI", Ubuntu, sans-serif;
+         display: grid; grid-template-columns: minmax(300px, 5fr) minmax(320px, 6fr); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 20px; padding: 24px; min-width: 0; }
+  #orb { border: 0; padding: 0; background: none; border-radius: 50%; width: min(320px, 70vw, 48dvh); aspect-ratio: 1;
+         position: relative; }
+  #orb canvas { width: 100%; height: 100%; display: block; }
+  #state { position: absolute; inset: 0; display: grid; place-items: center; font-size: 1.25rem; }
+  #heard { min-height: 3em; max-width: 30ch; text-align: center; color: var(--dim); margin: 0; }
+  .options { display: flex; flex-wrap: wrap; gap: 10px 20px; justify-content: center; font-size: .9rem; }
+  .options label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .options input { accent-color: var(--mint); width: 17px; height: 17px; }
+  select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; max-width: 210px; }
+
+  .talk { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .talk header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 1.05rem; font-weight: 600; margin: 0; }
+  .quiet { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; font-size: .9rem; }
+  .quiet:hover { border-color: var(--dim); }
+  #log { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+  #log p { margin: 0; max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .you { align-self: flex-end; background: #25313a; border-radius: 12px 12px 2px 12px; padding: 8px 14px; }
+  .action { color: var(--dim); font-size: .88rem; }
+  .error { color: var(--red); }
+  .hint { color: var(--dim); }
+  .ask { border: 1px solid var(--amber); border-radius: 8px; padding: 14px; }
+  .ask pre { background: var(--ink); border-radius: 6px; padding: 10px; margin: 10px 0; max-height: 240px; overflow: auto;
+             white-space: pre-wrap; overflow-wrap: anywhere; font: .85rem/1.5 ui-monospace, Consolas, monospace; }
+  .ask div { display: flex; gap: 10px; }
+  .ask .yes { background: var(--amber); color: #1c1508; border: 0; border-radius: 6px; padding: 6px 16px; font-weight: 600; }
+  form { display: flex; gap: 10px; padding: 16px 24px; border-top: 1px solid var(--line); }
+  form input { flex: 1; min-width: 0; background: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; }
+
+  @media (max-width: 760px) {
+    body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .stage { padding: 14px; gap: 8px; }
+    #orb { width: 24dvh; } #state { font-size: 1rem; } #heard { min-height: 1.5em; }
+    .talk { border-left: 0; border-top: 1px solid var(--line); }
+    .talk header, form { padding: 10px 16px; } #log { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<section class="stage" aria-label="Voice">
+  <button id="orb" type="button" aria-label="Talk to Jarvis, or stop">
+    <canvas aria-hidden="true"></canvas><span id="state" aria-live="polite">Tap to talk</span>
+  </button>
+  <p id="heard"></p>
+  <div class="options">
+    <label><input type="checkbox" id="hands"> Listen for “Jarvis”</label>
+    <label><input type="checkbox" id="aloud" checked> Speak replies</label>
+    <select id="voice" aria-label="Voice"></select>
+  </div>
+</section>
+<section class="talk" aria-label="Conversation">
+  <header><h1>Jarvis</h1><button class="quiet" id="fresh" type="button">New conversation</button></header>
+  <div id="log"></div>
+  <form id="typed"><input id="text" autocomplete="off" aria-label="Type a request" placeholder="Or type a request"><button class="quiet">Send</button></form>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get: k => { try { return localStorage[k]; } catch { } }, set: (k, v) => { try { localStorage[k] = v; } catch { } } };
+
+let token = location.hash.slice(1);
+if (token) sessionStorage.token = token; else token = sessionStorage.token || '';
+history.replaceState(null, '', '/');
+const post = (path, body = {}) => fetch(path, {
+  method: 'POST', headers: { 'X-Jarvis-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+/* ---- state ---- */
+let busy = false;          // a request is running
+let turn = 0;              // bumped to ignore output of an interrupted request
+let approval = null;       // { id, box }
+let manual = false;        // orb was tapped: take the next sentence
+let byVoice = false;       // last request was spoken
+let followUntil = 0;       // hands-free: no wake word needed until then
+let speaking = 0;          // utterances queued or playing
+let level = 0;             // drives the dial
+
+function state() {
+  if (speaking) return 'speaking';
+  if (approval) return 'waiting';
+  if (busy) return 'thinking';
+  if (manual || Date.now() < followUntil) return 'listening';
+  return $('hands').checked ? 'armed' : 'idle';
+}
+const LABELS = { speaking: 'Speaking', waiting: 'Yes or no?', thinking: 'Working', listening: 'Listening', armed: 'Say “Jarvis”', idle: 'Tap to talk' };
+
+/* ---- log ---- */
+function add(kind, text) {
+  const p = document.createElement('p');
+  p.className = kind; p.textContent = text;
+  $('log').append(p); $('log').scrollTop = 1e9;
+  return p;
+}
+
+/* ---- speaking ---- */
+const synth = window.speechSynthesis;
+let voices = [];
+function loadVoices() {
+  if (!synth) return;
+  voices = synth.getVoices();
+  const lang = (navigator.language || 'en').slice(0, 2);
+  const mine = voices.filter(v => v.lang.startsWith(lang));
+  const list = mine.length ? mine : voices;
+  const wanted = store.get('voice');
+  const pick = list.find(v => v.name === wanted) || list.find(v => /UK English Male|Daniel|Ryan|George/.test(v.name))
+    || list.find(v => v.lang === 'en-GB') || list[0];
+  $('voice').replaceChildren(...list.map(v => new Option(v.name, v.name, false, v === pick)));
+  $('voice').hidden = !list.length;
+}
+if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; } else $('voice').hidden = true;
+$('voice').onchange = () => { store.set('voice', $('voice').value); hush(); say('At your service.'); };
+
+const live = new Set();    // keeps utterances from being garbage collected mid-speech
+function say(text) {
+  text = text.replace(/[*_`#]/g, '').trim();
+  if (!synth || !$('aloud').checked || !/[\p{L}\p{N}]/u.test(text)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voices.find(v => v.name === $('voice').value) || null;
+  if (u.voice) u.lang = u.voice.lang;
+  u.rate = 1.05;
+  u.onboundary = () => { level = 1; };
+  u.onend = u.onerror = () => { if (live.delete(u)) { speaking = live.size; if (!speaking) spoken(); } };
+  live.add(u); speaking = live.size;
+  micSync();
+  synth.speak(u);
+}
+function spoken() {
+  if ($('hands').checked && !busy) followUntil = Date.now() + 8000;
+  setTimeout(micSync, 250);  // let the room go quiet first
+}
+function hush() { live.clear(); speaking = 0; if (synth) synth.cancel(); }
+
+/* ---- listening ---- */
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function micWanted() {
+  if (!Recognition || speaking) return false;
+  if (approval) return byVoice || $('hands').checked;
+  return $('hands').checked || (manual && !busy);
+}
+function micSync() {
+  if (micWanted() && !rec) listen();
+  else if (!micWanted() && rec) { const old = rec; rec = null; old.abort(); }
+}
+function listen() {
+  const r = rec = new Recognition();
+  r.lang = navigator.language || 'en-US';
+  r.continuous = true; r.interimResults = true;
+  r.onresult = e => {
+    if (rec !== r) return;
+    level = 1;
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (e.results[i].isFinal) hear(e.results[i][0].transcript.trim());
+      else interim += e.results[i][0].transcript;
+    }
+    if (interim) {
+      $('heard').textContent = interim;
+      if (Date.now() < followUntil) followUntil = Date.now() + 8000;
+    }
+  };
+  r.onerror = e => {
+    if (rec !== r) return;
+    if (e.error === 'no-speech') { manual = false; return; }
+    if (e.error === 'aborted') return;
+    manual = false; $('hands').checked = false;
+    add('error', {
+      'not-allowed': 'The microphone is blocked. Allow it from the icon in the address bar, then try again.',
+      'audio-capture': 'No microphone was found.',
+      'network': 'This browser could not reach its speech recognition service. Try Chrome, or type instead.',
+    }[e.error] || 'Speech recognition stopped: ' + e.error);
+  };
+  r.onend = () => { if (rec === r) { rec = null; setTimeout(micSync, 400); } };
+  try { r.start(); } catch { rec = null; }
+}
+
+const WAKE = /\b(?:(?:hey|ok|okay)[, ]+)?(?:jarvis|jervis)\b[,.!?]*\s*/i;
+const YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|yes please|yes go ahead|yes do it|confirm|approved?)$/;
+const NO = /^(no|nope|don't|do not|no thanks|no don't|cancel|stop|never mind)$/;
+function hear(text) {
+  if (!text) return;
+  const woke = WAKE.exec(text);
+  const rest = woke ? text.slice(woke.index + woke[0].length).trim() : text;
+  const plain = rest.toLowerCase().replace(/[.,!?]/g, '').replace(/’/g, "'").trim();
+  $('heard').textContent = text;
+  if (approval) {
+    if (YES.test(plain)) decide(true);
+    else if (NO.test(plain)) decide(false);
+    else say('Yes or no?');
+    return;
+  }
+  if (busy) { if (woke && /^(stop|cancel|never mind|quiet)$/.test(plain)) interrupt(); return; }
+  if (!manual && !woke && Date.now() >= followUntil) { $('heard').textContent = ''; return; }
+  manual = false; followUntil = 0;
+  if (!plain) { followUntil = Date.now() + 8000; say('Yes?'); return; }
+  byVoice = true;
+  ask(rest);
+}
+
+/* ---- asking ---- */
+async function ask(text) {
+  const mine = ++turn;
+  busy = true; micSync();
+  add('you', text);
+  let line = null, unsaid = '';
+  const flush = all => {
+    // Speak whole sentences as they arrive.
+    let m;
+    while ((m = /^[\s\S]*?[.!?](?=\s)|^[^\n]*\n/.exec(unsaid))) { say(m[0]); unsaid = unsaid.slice(m[0].length); }
+    if (all) { say(unsaid); unsaid = ''; }
+  };
+  const handle = ev => {
+    if (ev.type === 'text') {
+      line ||= add('reply', '');
+      line.textContent += ev.text; $('log').scrollTop = 1e9;
+      unsaid += ev.text; flush(false);
+      return;
+    }
+    if (ev.type === 'ping') return;
+    flush(true); 
+    if (ev.type !== 'done') line = null;
+    if (ev.type === 'action') add('action', ev.text);
+    if (ev.type === 'error') { add('error', ev.text); say(ev.text); }
+    if (ev.type === 'timer') startTimer(ev.seconds, ev.label);
+    if (ev.type === 'approval') askApproval(ev);
+    if (ev.type === 'approval_over' && approval?.id === ev.id) closeApproval('No answer');
+  };
+  try {
+    const res = await post('/ask', { text });
+    if (res.status === 403) throw new Error('This page is out of date. Use the page Jarvis opened when it last started.');
+    if (!res.ok) throw new Error('Jarvis is still busy with the last request. Try again in a moment.');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || mine !== turn) break;
+      buffer += value;
+      const lines = buffer.split('\n'); buffer = lines.pop();
+      for (const l of lines) if (l && mine === turn) handle(JSON.parse(l));
+    }
+  } catch (e) {
+    if (mine === turn) add('error', e instanceof TypeError ? 'Jarvis is not running. Start jarvis.py again.' : e.message);
+  }
+  if (mine !== turn) return;
+  if (approval) closeApproval('Cancelled');
+  busy = false;
+  if (!speaking) spoken();
+}
+function interrupt() {
+  turn++; busy = false; manual = false; followUntil = 0;
+  hush(); post('/stop').catch(() => { });
+  if (approval) closeApproval('Stopped');
+  micSync();
+}
+
+/* ---- approvals ---- */
+function askApproval(ev) {
+  const box = document.createElement('div');
+  box.className = 'ask';
+  box.innerHTML = '<p></p><pre tabindex="0"></pre><div><button class="yes" type="button">Yes, go ahead</button><button class="quiet" type="button">No</button></div>';
+  box.querySelector('p').textContent = `May I ${ev.what}?`;
+  box.querySelector('pre').textContent = ev.detail;
+  const [yes, no] = box.querySelectorAll('button');
+  yes.onclick = () => decide(true); no.onclick = () => decide(false);
+  $('log').append(box); $('log').scrollTop = 1e9;
+  approval = { id: ev.id, box };
+  say(`May I ${ev.what}?`);
+  micSync();
+}
+function decide(yes) {
+  if (!approval) return;
+  post('/approve', { id: approval.id, yes }).catch(() => { });
+  closeApproval(yes ? 'Approved' : 'Declined');
+}
+function closeApproval(result) {
+  const p = document.createElement('p');
+  p.className = 'action'; p.textContent = result;
+  approval.box.querySelector('div').replaceWith(p);
+  approval = null; hush(); micSync();
+}
+
+/* ---- timers: run in a worker so a background tab does not delay them ---- */
+const clock = new Worker(URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data.label),e.data.ms)'])));
+clock.onmessage = e => {
+  chime(); add('reply', `Timer: ${e.data}`); say(`Excuse me. ${e.data}`);
+};
+function startTimer(seconds, label) {
+  clock.postMessage({ ms: seconds * 1000, label });
+  add('action', `Timer set for ${new Date(Date.now() + seconds * 1000).toLocaleTimeString()}: ${label}`);
+}
+let audio;
+function chime() {
+  audio ||= new AudioContext();
+  [660, 880, 660].forEach((hz, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * .22;
+    o.frequency.value = hz; o.connect(g).connect(audio.destination);
+    g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + .5);
+    o.start(t); o.stop(t + .5);
+  });
+}
+
+/* ---- controls ---- */
+function tap() {
+  if (approval && !speaking) return;       // answer the question first
+  if (approval) { hush(); micSync(); return; }
+  if (busy || speaking) return interrupt();
+  if (!Recognition) return $('text').focus();
+  manual = !manual; followUntil = 0; micSync();
+}
+$('orb').onclick = tap;
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && (busy || speaking)) interrupt();
+  if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); tap(); }
+});
+$('typed').onsubmit = e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text) return;
+  $('text').value = '';
+  if (busy || speaking) interrupt();
+  byVoice = false; ask(text);
+};
+$('hands').onchange = micSync;
+$('aloud').onchange = () => { if (!$('aloud').checked) { hush(); micSync(); } };
+$('fresh').onclick = async () => {
+  interrupt();
+  try {
+    if (!(await post('/reset')).ok) throw 0;
+    $('log').replaceChildren(); greet();
+  } catch { add('error', 'Could not start a new conversation. Is Jarvis still running?'); }
+};
+function greet() {
+  add('hint', 'Try “open YouTube and search for lo-fi”, “what’s the weather in London?”, “set a timer for ten minutes” or “what’s in my Downloads folder?”');
+  if (!Recognition) add('error', 'This browser can’t do speech recognition. Open this page in Chrome, Edge or Safari to talk, or type below.');
+}
+greet();
+if (!Recognition) $('hands').disabled = true;
+
+/* ---- the dial ---- */
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const COLORS = { speaking: '#ebe5d8', waiting: '#e8b058', thinking: '#e8b058', listening: '#82d6bd', armed: '#82d6bd', idle: '#97a3aa' };
+function draw(ms) {
+  const s = state(), t = still ? 0 : ms / 1000, size = canvas.clientWidth * devicePixelRatio;
+  if (canvas.width !== Math.round(size)) canvas.width = canvas.height = Math.round(size);
+  const label = Recognition || s !== 'idle' ? LABELS[s] : 'Type to ask';
+  if ($('state').textContent !== label) $('state').textContent = label;
+  level *= .94;
+  const c = canvas.width / 2, N = 120;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  g.strokeStyle = COLORS[s]; g.lineWidth = Math.max(1.5, c * .012); g.lineCap = 'round';
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2 - Math.PI / 2;
+    let len = i % 10 ? .05 : .09, alpha = i % 10 ? .45 : .8;
+    if (s === 'thinking') { const d = ((i / N - t * .5) % 1 + 1) % 1; len += .13 * d ** 6; alpha = .25 + .75 * d ** 3; }
+    if (s === 'listening') { len += (.03 + .16 * level) * (.5 + .5 * Math.sin(i * .55 + t * 5)); alpha = .9; }
+    if (s === 'speaking') { len += (.05 + .14 * level) * Math.abs(Math.sin(i * .21 + t * 4) * Math.sin(i * .37 - t * 3)); alpha = .9; }
+    if (s === 'waiting') alpha = .5 + .5 * Math.sin(t * 4);
+    g.globalAlpha = Math.max(.15, alpha);
+    const r = c * .72;
+    g.beginPath();
+    g.moveTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+    g.lineTo(c + Math.cos(a) * (r + c * len), c + Math.sin(a) * (r + c * len));
+    g.stroke();
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
